@@ -1,6 +1,7 @@
 // Logika pertarungan FI27 + sinematik dalam ring (masuk ring, sudut, pengumuman, sabuk)
 import * as THREE from 'three';
-import { buildFighter, Animator, mat } from './fighter.js';
+import { buildFighter, Animator, mat, disposeObject } from './fighter.js';
+import { Commentator } from './commentary.js';
 import { buildArena, AISLE_X } from './arena.js';
 import { audio } from './audio.js';
 import { styleById, clamp, rand, overall, pick } from './data.js';
@@ -161,7 +162,8 @@ class Combatant {
       dmg *= 0.12 * (1.2 - d.defense / 100 * 0.5) * (this.tactic === 'defend' ? 0.75 : 1);
       this.stam -= A.dmg * 0.9 * (this.tactic === 'defend' ? 0.8 : 1);
       this.stats.blocked++;
-      if (this.stam <= 0) { this.stam = 0; this.block(false); this.state = 'hit'; this.stateT = 0; this.stunT = 0.6; f.ui.toast(this.isPlayer ? 'Guard-mu jebol!' : 'Guard lawan jebol!'); f.addLog(`Guard ${this.data.name} jebol!`); }
+      if (this.stam <= 0) { this.stam = 0; this.block(false); this.state = 'hit'; this.stateT = 0; this.stunT = 0.6; f.ui.toast(this.isPlayer ? 'Guard-mu jebol!' : 'Guard lawan jebol!'); f.addLog(`Guard ${this.data.name} jebol!`); f.comm.say('guardBreak', { v: f.comm.name(this) }, 2); }
+      else if (Math.random() < 0.12) f.comm.say('block', { a: f.comm.name(this) }, 0);
       this.anim.play('blockHit', 0.25);
       audio.punch(A.pow, true);
       this.hp -= dmg;
@@ -191,6 +193,7 @@ class Combatant {
     if (this.isPlayer) f.vibrate(big ? 40 : 18);
     const flash = big && this.hp < this.maxHp * 0.22 && Math.random() < 0.25;
     if (this.hp <= 0 || flash) { this.hp = Math.max(this.hp, 0); f.knockdown(this, att); }
+    else f.comm.hit(att, this, A, dmg, crit, name === 'kick');
     return 'hit';
   }
   hitPoint(A) {
@@ -228,6 +231,7 @@ class Combatant {
           const counter = opp.state === 'attack' && opp.atk && opp.atk.t / opp.atk.dur < opp.atk.A.a0;
           const r = opp.takeHit(this, a.A, a.mul, counter, a.name);
           if (r === 'hit' && a.special) f.slowmo(0.12, 0.5);
+          if (r === 'miss' && opp.state === 'dodge' && Math.random() < 0.5) f.comm.say('dodge', { a: f.comm.name(opp) }, 1);
         }
       }
       if (k > a.A.a0 - 0.15 && k < a.A.a1) {
@@ -478,6 +482,7 @@ export class Fight {
     this.crowdBase = (cfg.crowd ?? 0.6);
     this.log = [];
     this.tipT = 6;
+    this.comm = new Commentator(this);
     audio.setCrowd(this.crowdBase * 0.8, this.crowdBase * 0.3);
   }
 
@@ -555,6 +560,7 @@ export class Fight {
     this.exc = 1;
     setTimeout(() => audio.whistle(0.5), 400);
     this.ui.banner('KNOCKDOWN!', '', 'red', 1400);
+    this.comm.say('knockdown', { a: this.comm.name(att), v: this.comm.name(victim) }, 2);
     this.addLog(`KNOCKDOWN! ${victim.data.name} dijatuhkan ${att.data.name}`);
     this.shake(0.12);
     const finalKO = victim.knockdowns >= 3;
@@ -578,6 +584,7 @@ export class Fight {
     if (loser.state !== 'down') { loser.anim.setBase('dejected'); loser.state = 'ko'; }
     winner.scripted = true; loser.scripted = true;
     audio.bell(3); audio.cheer(1, 4);
+    this.comm.cd = 0; this.comm.say(method === 'Keputusan' ? 'decision' : 'ko', { a: this.comm.name(winner) }, 2);
     this.ref.anim.setBase('refStop');
     this.exc = 1;
     const isWin = winner === this.player;
@@ -635,6 +642,7 @@ export class Fight {
     const dt = Math.min(0.05, rdt) * this.timeScale;
     this.time += dt; this.phaseT += rdt;
     const P = this.player, A = this.ai, R = this.arena.R;
+    this.comm.update(rdt);
 
     switch (this.phase) {
       case 'walkA': case 'walkP': {
@@ -684,7 +692,7 @@ export class Fight {
       case 'ready': {
         walkTo(P, 1.2, 1.0, 1.6, rdt, false); walkTo(A, -1.2, -1.0, 1.6, rdt, false);
         for (const c of [P, A]) c.yaw = lerpAngle(c.yaw, Math.atan2(c.opp.pos.x - c.pos.x, c.opp.pos.z - c.pos.z), rdt * 6);
-        if (this.phaseT > 1.6 && !this.bellRung) { this.bellRung = true; audio.bell(1); this.ui.banner('FIGHT!', '', 'gold', 800); audio.say('Fight!', 1.1, 0.6); audio.cheer(0.7, 2); }
+        if (this.phaseT > 1.6 && !this.bellRung) { this.bellRung = true; audio.bell(1); this.ui.banner('FIGHT!', '', 'gold', 800); audio.say('Fight!', 1.1, 0.6); audio.cheer(0.7, 2); setTimeout(() => { if (this.phase === 'fight') this.comm.say(this.round === this.rounds && this.rounds > 1 ? 'startLast' : 'start', { round: this.round }, 2); }, 1300); }
         if (this.phaseT > 2.0) {
           this.phase = 'fight'; this.bellRung = false; this.ref.anim.setBase('refIdle');
           for (const c of [P, A]) { c.scripted = false; c.pos.y = 0; }
@@ -693,7 +701,7 @@ export class Fight {
       }
       case 'fight':
         this.clock -= dt;
-        if (!this.tenWarn && this.clock <= 10) { this.tenWarn = true; audio.clapper(3); this.ui.toast('10 DETIK TERAKHIR!'); }
+        if (!this.tenWarn && this.clock <= 10) { this.tenWarn = true; audio.clapper(3); this.ui.toast('10 DETIK TERAKHIR!'); this.comm.say('ten', {}, 1); }
         this.tipT -= rdt;
         if (this.tipT <= 0) { this.tipT = rand(7, 11); this.coachTip(); }
         if (this.clock <= 0) {
@@ -704,6 +712,9 @@ export class Fight {
             this.phase = 'roundEnd'; this.phaseT = 0;
             this.ui.banner(`AKHIR RONDE ${this.round}`, '', '', 1500); audio.cheer(0.5, 2);
             this.addLog(`Ronde ${this.round} selesai`);
+            { const pd = P.stats.roundDmg[this.round], ad = A.stats.roundDmg[this.round];
+              this.comm.cd = 0; this.comm.say('roundEnd', { round: this.round }, 2);
+              setTimeout(() => this.comm.say(Math.abs(pd - ad) < 6 ? 'roundEven' : 'roundLead', { x: this.comm.name(pd > ad ? P : A) }, 2), 3300); }
             for (const c of [P, A]) { c.scripted = true; c.state = 'idle'; c.atk = null; c.block(false); c.blocking = false; c.anim.clip = null; c.anim.setBase('walkin'); }
             this.ref.anim.setBase('refStop');
           }
@@ -745,6 +756,7 @@ export class Fight {
             v.hp = Math.max(v.hp, v.maxHp * (0.22 + v.s.chin / 400)); this.phase = 'rise'; this.phaseT = 0;
             this.ui.showMash(false); audio.cheer(0.8, 2);
             this.addLog(`${v.data.name} bangkit di hitungan ${this.count}`);
+            this.comm.cd = 0; this.comm.say('rise', { v: this.comm.name(v) }, 2);
           } else if (this.count >= 10) {
             this.ui.showMash(false);
             this.endFight(this.kdAttacker, v.knockdowns >= 3 ? 'TKO' : 'KO');
@@ -971,5 +983,6 @@ export class Fight {
   dispose() {
     this.fx.clear();
     this.arena.dispose();
+    for (const c of [this.player, this.ai, this.ref, this.coachP, this.coachA]) if (c) disposeObject(c.root);
   }
 }

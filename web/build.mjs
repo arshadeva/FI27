@@ -14,4 +14,6 @@ await esbuild.build({
   legalComments: 'none',
 });
 for (const f of ['index.html', 'style.css']) fs.copyFileSync(f, path.join(out, f));
+fs.mkdirSync(path.join(out, 'models'), { recursive: true });
+for (const f of fs.readdirSync('models')) fs.copyFileSync(path.join('models', f), path.join(out, 'models', f));
 console.log('Build OK ->', out);

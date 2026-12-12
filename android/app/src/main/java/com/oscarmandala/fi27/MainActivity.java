@@ -6,6 +6,8 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import java.util.Locale;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -31,6 +33,8 @@ public class MainActivity extends Activity {
     private static final String START_URL = "https://appassets.androidplatform.net/assets/www/index.html";
     private WebView web;
     private WebViewAssetLoader assetLoader;
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -70,6 +74,7 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
 
+        initTts();
         web.addJavascriptInterface(new Bridge(), "AndroidApp");
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
@@ -96,6 +101,22 @@ public class MainActivity extends Activity {
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl(START_URL);
+    }
+
+    private void initTts() {
+        try {
+            tts = new TextToSpeech(getApplicationContext(), status -> {
+                if (status != TextToSpeech.SUCCESS || tts == null) return;
+                int r = tts.setLanguage(new Locale("id", "ID"));
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    r = tts.setLanguage(new Locale("in", "ID"));
+                }
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale.US);
+                ttsReady = true;
+            });
+        } catch (Exception e) {
+            tts = null;
+        }
     }
 
     private void handleBack() {
@@ -166,6 +187,10 @@ public class MainActivity extends Activity {
             web.destroy();
             web = null;
         }
+        if (tts != null) {
+            try { tts.stop(); tts.shutdown(); } catch (Exception ignored) { }
+            tts = null;
+        }
         super.onDestroy();
     }
 
@@ -174,6 +199,32 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void exit() {
             runOnUiThread(MainActivity.this::finishAndRemoveTask);
+        }
+
+        /** Text-to-Speech bawaan Android (Web Speech API tidak tersedia di WebView) */
+        @JavascriptInterface
+        public boolean ttsReady() {
+            return ttsReady;
+        }
+
+        @JavascriptInterface
+        public void speak(String text, float rate, float pitch, boolean flush) {
+            if (!ttsReady || tts == null || text == null) return;
+            try {
+                tts.setSpeechRate(Math.max(0.5f, Math.min(2f, rate)));
+                tts.setPitch(Math.max(0.5f, Math.min(2f, pitch)));
+                tts.speak(text, flush ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, "fi27" + System.nanoTime());
+            } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public boolean isSpeaking() {
+            try { return tts != null && tts.isSpeaking(); } catch (Exception e) { return false; }
+        }
+
+        @JavascriptInterface
+        public void stopSpeech() {
+            try { if (tts != null) tts.stop(); } catch (Exception ignored) { }
         }
     }
 }

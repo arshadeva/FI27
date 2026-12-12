@@ -1,7 +1,8 @@
 // FI27 Fighter Indonesia 27 - by Oscar Mandala
 import * as THREE from 'three';
 import { audio } from './audio.js';
-import { buildFighter, Animator, GFX, clearMatCache } from './fighter.js';
+import { buildFighter, Animator, GFX, clearMatCache, disposeObject } from './fighter.js';
+import { loadModels } from './model.js';
 import { buildArena } from './arena.js';
 import { Fight } from './fight.js';
 import { UI, Controls, esc, statsTable, logList } from './ui.js';
@@ -9,12 +10,12 @@ import { icon, flag } from './icons.js';
 import { PressConference, WeighIn } from './cinematics.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
-  COUNTRIES, countryById, STYLES, styleById, HAIR, BEARD, SKINS, HAIRCOL, KITCOL, TIERS, BYON_EVENTS, BYON_CHATS,
+  COUNTRIES, countryById, STYLES, styleById, HAIR, BEARD, FACES, BROWS, EYES, GENDERS, SKINS, HAIRCOL, KITCOL, TIERS, BYON_EVENTS, BYON_CHATS,
   Save, SLOTS, loadSettings, saveSettings, newCareer, buildLadder, generateOpponent, makeStats, overall, formatRp,
   randomAppearance, pick, rand, clamp,
 } from './data.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const STAT_NAMES = { power: 'Kekuatan', speed: 'Kecepatan', stamina: 'Stamina', defense: 'Pertahanan', chin: 'Daya Tahan', technique: 'Teknik' };
 const TRAIN = [
   { k: 'power', name: 'Angkat Beban', ic: 'dumbbell', d: 'Pukulan & tendangan makin keras.' },
@@ -46,12 +47,12 @@ class MenuScene {
     this.scene.fog = new THREE.Fog(this.arena.bg, this.arena.fog[0], this.arena.fog[1]);
   }
   setFighter(f) {
-    if (this.fighter) this.scene.remove(this.fighter.root);
+    if (this.fighter) { this.scene.remove(this.fighter.root); disposeObject(this.fighter.root); }
     const { root, J } = buildFighter(f.app, { barefoot: styleById(f.style).barefoot });
     this.fighter = { root, J, anim: new Animator(J, 'guard'), style: styleById(f.style) };
     this.scene.add(root);
   }
-  setView(v) { this.view = v; if (v !== 'creator') this.dragYaw = 0; this.nextMove = 1; }
+  setView(v) { this.view = v; if (!v.startsWith('creator')) this.dragYaw = 0; this.nextMove = 1; }
   update(dt) {
     this.t += dt;
     const f = this.fighter;
@@ -67,7 +68,7 @@ class MenuScene {
         f.anim.setBase('guard');
       } else {
         f.root.position.set(0, 0, 0);
-        f.root.rotation.y = 0.35 + this.dragYaw;
+        f.root.rotation.y = (this.view === 'creatorFace' ? 0.15 : 0.35) + this.dragYaw;
         f.anim.setBase(this.view === 'hub' ? 'guard' : 'stand');
       }
       f.anim.update(dt);
@@ -77,6 +78,9 @@ class MenuScene {
       const a = 0.5 + Math.sin(this.t * 0.07) * 0.35;
       pos = new THREE.Vector3(Math.sin(a) * 4.2 - 1.6, 1.55 + Math.sin(this.t * 0.2) * 0.1, Math.cos(a) * 4.2);
       look = new THREE.Vector3(-1.5, 1.05, 0);
+    } else if (this.view === 'creatorFace' && f) {
+      const hh = 1.69 * f.root.scale.y;
+      pos = new THREE.Vector3(0.3, hh + 0.02, 1.0); look = new THREE.Vector3(0.3, hh - 0.03, 0);
     } else {
       pos = new THREE.Vector3(1.0, 1.2, 3.6); look = new THREE.Vector3(1.0, 0.95, 0);
     }
@@ -218,7 +222,7 @@ class Game {
   }
 
   defaultFighter() {
-    return { name: 'Bima Satria', nick: 'Garuda Muda', country: 'ID', style: 'silat', app: { skin: SKINS[3], hair: 'pendek', hairColor: '#111111', beard: 'none', height: 175, weight: 70, shorts: '#c8102e', gloves: '#c8102e' }, stats: makeStats('silat', 40) };
+    return { name: 'Bima Satria', nick: 'Garuda Muda', country: 'ID', style: 'silat', app: { gender: 'm', skin: SKINS[3], hair: 'belah', hairColor: '#111111', beard: 'none', face: 'tegas', brow: 'tebal', eye: EYES[0], height: 175, weight: 70, shorts: '#c8102e', gloves: '#c8102e' }, stats: makeStats('silat', 40) };
   }
 
   back() {
@@ -347,14 +351,15 @@ class Game {
         <div style="font-size:.8em;opacity:.7;padding:.4em 0">${st.desc}</div>
         <div class="statmini">${Object.keys(STAT_NAMES).map(k => `<div><div class="statl"><span>${STAT_NAMES[k]}</span><span>${stats[k]}</span></div><div class="bar"><i style="width:${stats[k]}%"></i></div></div>`).join('')}</div>`;
     } else if (tab === 'body') {
-      body = `${sel('height', 'Tinggi', a.height + ' cm')}${sel('weight', 'Berat', a.weight + ' kg')}${sw('skin', 'Warna Kulit', SKINS, a.skin)}
+      body = `${sel('gender', 'Jenis Kelamin', GENDERS.find(g => g.id === (a.gender || 'm')).name)}${sel('height', 'Tinggi', a.height + ' cm')}${sel('weight', 'Berat', a.weight + ' kg')}${sw('skin', 'Warna Kulit', SKINS, a.skin)}
         <div style="font-size:.8em;opacity:.65;padding:.6em 0;line-height:1.5">• Lebih tinggi = jangkauan pukulan lebih jauh.<br>• Lebih berat = pukulan lebih keras tapi sedikit lebih lambat.</div>`;
     } else if (tab === 'hair') {
-      body = `${sel('hair', 'Gaya Rambut', HAIR.find(h => h.id === a.hair).name)}${sw('hairColor', 'Warna Rambut', HAIRCOL, a.hairColor)}${sel('beard', 'Jenggot/Kumis', BEARD.find(b => b.id === a.beard).name)}`;
+      body = `${sel('face', 'Template Wajah', (FACES.find(f => f.id === a.face) || FACES[0]).name)}${sw('eye', 'Warna Mata', EYES, a.eye)}${sel('brow', 'Alis', (BROWS.find(b => b.id === a.brow) || BROWS[0]).name)}
+        ${sel('hair', 'Gaya Rambut', (HAIR.find(h => h.id === a.hair) || HAIR[0]).name)}${sw('hairColor', 'Warna Rambut', HAIRCOL, a.hairColor)}${a.gender === 'f' ? '' : sel('beard', 'Jenggot / Brewok', (BEARD.find(b => b.id === a.beard) || BEARD[0]).name)}`;
     } else {
       body = `${sw('shorts', 'Celana', KITCOL, a.shorts)}${sw('gloves', 'Sarung Tinju', KITCOL, a.gloves)}`;
     }
-    const tabs = [['id', 'Identitas'], ['body', 'Tubuh'], ['hair', 'Rambut'], ['kit', 'Kostum']];
+    const tabs = [['id', 'Identitas'], ['body', 'Tubuh'], ['hair', 'Wajah & Rambut'], ['kit', 'Kostum']];
     this.ui.screen(`<div class="screen">
       <div id="drag" style="position:absolute;left:0;top:0;width:52%;height:100%"></div>
       <div style="position:absolute;left:1.4em;top:1em"><button class="back" data-a="back">${icon('back')} Kembali</button></div>
@@ -366,13 +371,13 @@ class Game {
         <div class="foot"><button class="btn ghost" data-a="random">${icon('dice')} Acak</button><button class="btn gold" data-a="done">Mulai Karir ${icon('next')}</button></div>
       </div></div>`, {
       back: () => this.slotSelect('new'),
-      tab: (x) => { this.readNames(); this.creatorTab = x.k; this.renderCreator(); },
+      tab: (x) => { this.readNames(); this.creatorTab = x.k; this.menu.setView(x.k === 'hair' ? 'creatorFace' : 'creator'); this.renderCreator(); },
       prev: (x) => this.creatorStep(x.k, -1), next: (x) => this.creatorStep(x.k, 1),
       color: (x) => { this.readNames(); d.app[x.k] = x.c; this.menu.setFighter(d); this.renderCreator(); },
       random: () => {
         this.readNames();
         const c = pick(COUNTRIES.slice(0, 6)).id; d.country = Math.random() < 0.7 ? 'ID' : c;
-        d.app = randomAppearance(d.country); d.style = pick(STYLES).id; this.statSeed = null;
+        d.app = randomAppearance(d.country, d.app.gender); d.style = pick(STYLES).id; this.statSeed = null;
         this.menu.setFighter(d); this.renderCreator();
       },
       done: () => this.finishCreator(),
@@ -407,6 +412,13 @@ class Game {
     if (k === 'weight') a.weight = clamp(a.weight + dir * 2, 50, 125);
     if (k === 'hair') a.hair = cyc(HAIR, a.hair, h => h.id).id;
     if (k === 'beard') a.beard = cyc(BEARD, a.beard, b => b.id).id;
+    if (k === 'face') a.face = cyc(FACES, a.face, f => f.id).id;
+    if (k === 'brow') a.brow = cyc(BROWS, a.brow, b => b.id).id;
+    if (k === 'gender') {
+      a.gender = a.gender === 'f' ? 'm' : 'f';
+      if (a.gender === 'f') { a.beard = 'none'; a.brow = 'tipis'; if (['cepak', 'botak', 'belah'].includes(a.hair)) a.hair = 'gondrong'; a.height = Math.min(a.height, 178); a.weight = Math.min(a.weight, 72); }
+      else { a.brow = 'tebal'; if (['gondrong', 'cepol'].includes(a.hair)) a.hair = 'cepak'; }
+    }
     this.menu.setFighter(d);
     this.renderCreator();
   }
@@ -585,7 +597,7 @@ class Game {
       const last = Save.last(); const s = last ? Save.load(last) : null;
       player = s ? { ...s.fighter, record: s.record } : { ...this.defaultFighter(), stats: makeStats('silat', 70), record: { w: 0, l: 0, ko: 0 } };
     }
-    const opp = generateOpponent(e.minTier >= 3 ? pick(['US', 'BR', 'TH', 'RU', 'JP']) : 'ID', e.rating + (fromCareer ? 0 : Math.round(overall(player.stats) - e.rating) * 0.5));
+    const opp = generateOpponent(e.minTier >= 3 ? pick(['US', 'BR', 'TH', 'RU', 'JP']) : 'ID', e.rating + (fromCareer ? 0 : Math.round(overall(player.stats) - e.rating) * 0.5), { gender: player.app && player.app.gender });
     if (e.id === 'b2') { opp.nick = 'Seleb Viral'; opp.style = 'mma'; }
     if (e.id === 'b3') { opp.nick = 'Raja Jalanan'; opp.style = 'mma'; }
     const cfg = {
@@ -647,7 +659,7 @@ class Game {
         else { const st = pick(STYLES).id; const cid = 'ID'; player = { name: generateOpponent(cid, 50).name, nick: 'Penantang', country: cid, style: st, app: randomAppearance(cid), stats: makeStats(st, 62), record: { w: 0, l: 0, ko: 0 } }; }
         const rating = [45, 62, 80][q.diff];
         const oppC = q.venue === 'world' || q.venue === 'intl' ? pick(['TH', 'JP', 'US', 'BR', 'PH', 'RU']) : 'ID';
-        const opp = generateOpponent(oppC, rating, q.oppStyle !== 'acak' ? { style: q.oppStyle } : {});
+        const opp = generateOpponent(oppC, rating, { gender: player.app && player.app.gender, ...(q.oppStyle !== 'acak' ? { style: q.oppStyle } : {}) });
         this.startFight({ player, opponent: opp, venue: q.venue, rounds: q.rounds, roundTime: this.settings.roundTime, crowd: q.venue === 'tarkam' ? 0.5 : 0.8, difficulty: q.diff, after: () => this.quickScreen() });
       },
     });
@@ -693,11 +705,11 @@ class Game {
     if (!this.nextOpponent()) {
       c.titles.push(t.title);
       if (c.tier < TIERS.length - 1) {
-        c.tier++; c.ladder = buildLadder(c.tier, c.fighter.country);
+        c.tier++; c.ladder = buildLadder(c.tier, c.fighter.country, c.fighter.app.gender);
         this.pendingPromo = { title: t.title, next: TIERS[c.tier] };
       } else {
         c.legend = (c.legend || 0) + 1;
-        c.ladder = buildLadder(c.tier, c.fighter.country);
+        c.ladder = buildLadder(c.tier, c.fighter.country, c.fighter.app.gender);
         this.pendingPromo = { title: t.title, legend: true };
       }
     }
@@ -834,7 +846,7 @@ class Game {
       <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>Penga<b>turan</b></h1></div>
       <div class="panel opts" style="margin:0 auto 1em;width:70%;flex:1">
         ${sel('master', 'Volume Utama', pct(s.master))}${sel('crowd', 'Suara Penonton', pct(s.crowd))}${sel('sfx', 'Efek Suara', pct(s.sfx))}${sel('music', 'Musik', pct(s.music))}
-        ${sel('voice', 'Suara Wasit (TTS)', onoff(s.voice))}${sel('shake', 'Guncangan Kamera', onoff(s.shake))}${sel('vibrate', 'Getar HP', onoff(s.vibrate))}
+        ${sel('voice', 'Suara Wasit & Komentator (TTS)', onoff(s.voice))}${sel('commentary', 'Komentator', onoff(s.commentary !== false))}${sel('shake', 'Guncangan Kamera', onoff(s.shake))}${sel('vibrate', 'Getar HP', onoff(s.vibrate))}
         ${sel('quality', 'Grafis', qn[s.quality])}${sel('res', 'Resolusi Render', rn[s.res || 'auto'])}${sel('aspect', 'Layar', s.aspect === '169' ? '16:9' : 'Penuh')}
         ${sel('cutscene', 'Animasi Pra-Tanding', cn[s.cutscene || 'full'])}
         ${sel('roundTime', 'Durasi Ronde', s.roundTime + ' detik')}${sel('difficulty', 'Kesulitan AI', ['Mudah', 'Normal', 'Sulit'][s.difficulty])}
@@ -845,6 +857,7 @@ class Game {
         const cyc = (arr, cur) => arr[(arr.indexOf(cur) + d + arr.length) % arr.length];
         if (['master', 'crowd', 'sfx', 'music'].includes(k)) s[k] = clamp(Math.round((s[k] + d * 0.1) * 10) / 10, 0, 1);
         if (['voice', 'shake', 'vibrate'].includes(k)) s[k] = !s[k];
+        if (k === 'commentary') s.commentary = s.commentary === false;
         if (k === 'quality') { s.quality = cyc(['auto', 'low', 'medium', 'high'], s.quality); this.applyGfxSetting(); clearMatCache(); this.ui.toast('Grafis berlaku di arena berikutnya'); this.resize(); }
         if (k === 'res') { s.res = cyc(['auto', '720p', '1080p'], s.res || 'auto'); this.applyGfxSetting(); this.dynScale = 1; this.resize(); }
         if (k === 'cutscene') s.cutscene = cyc(['full', 'short', 'off'], s.cutscene || 'full');
@@ -884,17 +897,24 @@ class Game {
           <div style="font-weight:900;letter-spacing:.2em;margin-top:.5em">FIGHTER INDONESIA 27</div>
           <div style="margin-top:1em;opacity:.8">Dibuat oleh</div>
           <div style="font-size:1.5em;font-weight:900;font-style:italic;color:#ffd24a">Oscar Mandala</div>
-          <div style="margin-top:1em;font-size:.8em;opacity:.6">Versi ${VERSION}<br>Game offline • Three.js WebGL • Render HD 720p/1080p<br>Semua suara dibuat secara prosedural</div>
+          <div style="margin-top:1em;font-size:.8em;opacity:.6">Versi ${VERSION}<br>Game offline • Three.js WebGL • Render HD 720p/1080p<br>Model karakter &amp; rambut: Universal Base Characters oleh Quaternius (CC0)<br>Suara &amp; musik dibuat secara prosedural</div>
         </div>
       </div></div>`, { back: () => this.title() });
   }
 }
 
 // ===== boot =====
-function boot() {
+async function boot() {
+  const bar = document.getElementById('bootbar');
+  if (bar) bar.style.width = '35%';
+  try {
+    await Promise.race([loadModels('models/'), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout model')), 25000))]);
+  } catch (e) { console.warn('Model 3D gagal dimuat, pakai model prosedural', e); }
+  if (bar) bar.style.width = '80%';
   try {
     const game = new Game();
     window.FI27 = game;
+    window.FI27dbg = { buildFighter, Animator, THREE };
     game.start();
   } catch (e) {
     console.error(e);

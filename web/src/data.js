@@ -42,6 +42,14 @@ const NAMES = {
   fr: { f: ['Louis', 'Benoit', 'Jean', 'Hugo'], l: ['Lefebvre', 'Garnier', 'Dupont', 'Moreau'] },
   tr: { f: ['Mehmet', 'Emre', 'Burak', 'Ali'], l: ['Yilmaz', 'Kaya', 'Demir', 'Celik'] },
 };
+const NAMES_F = {
+  id: ['Sari', 'Dewi', 'Putri', 'Rina', 'Ayu', 'Intan', 'Wulan', 'Mega', 'Nadia', 'Tari', 'Fitri', 'Lestari', 'Indah', 'Citra', 'Nur', 'Ratna'],
+  my: ['Aisyah', 'Nurul', 'Siti', 'Farah'], th: ['Nong', 'Ploy', 'Fah', 'Mali'], ph: ['Maria', 'Joy', 'Angel', 'Princess'],
+  vn: ['Lan', 'Mai', 'Hoa', 'Thu'], jp: ['Yuki', 'Aoi', 'Rin', 'Sakura'], kr: ['Ji-woo', 'Seo-yeon', 'Min-ji'], cn: ['Mei', 'Xiu', 'Lan', 'Ying'],
+  in: ['Priya', 'Anjali', 'Kavya'], en: ['Jessica', 'Ashley', 'Megan', 'Holly', 'Kayla'], br: ['Ana', 'Beatriz', 'Larissa'], mx: ['Sofia', 'Valeria', 'Lucia'],
+  ru: ['Olga', 'Irina', 'Natasha'], ng: ['Ngozi', 'Amaka', 'Funmi'], nl: ['Sanne', 'Lotte'], fr: ['Camille', 'Chloe'], tr: ['Elif', 'Zeynep'],
+};
+const NICKS_F = ['Si Kilat', 'Ratu Ring', 'Macan Betina', 'Si Lincah', 'Bunga Besi', 'Srikandi', 'Si Cantik Maut', 'Kupu-kupu Baja', 'Queen', 'Lady Thunder', 'Viper', 'The Storm'];
 const NICKS = ['Si Badai', 'Macan Kemayoran', 'Tangan Besi', 'Si Petir', 'Banteng Muda', 'Elang Jawa', 'Si Bayangan', 'Komodo', 'Raja Jalanan', 'Si Palu', 'Harimau Sumatra', 'Gledek', 'Si Cepat', 'Tembok Baja', 'Kilat', 'Si Gila', 'Naga Hitam', 'Pendekar', 'Si Batu', 'Garuda', 'The Hammer', 'Iron Fist', 'Destroyer', 'The Machine', 'Thunder', 'Cobra', 'The Beast', 'Mad Dog'];
 
 export const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -57,15 +65,9 @@ export const STYLES = [
 ];
 export const styleById = id => STYLES.find(s => s.id === id) || STYLES[0];
 
-export const HAIR = [
-  { id: 'botak', name: 'Botak' }, { id: 'cepak', name: 'Cepak' }, { id: 'pendek', name: 'Pendek' },
-  { id: 'spike', name: 'Spike' }, { id: 'mohawk', name: 'Mohawk' }, { id: 'undercut', name: 'Undercut' },
-  { id: 'gondrong', name: 'Gondrong' }, { id: 'kuncir', name: 'Kuncir' }, { id: 'afro', name: 'Afro' }, { id: 'gimbal', name: 'Gimbal' },
-];
-export const BEARD = [
-  { id: 'none', name: 'Tidak Ada' }, { id: 'tipis', name: 'Tipis' }, { id: 'kumis', name: 'Kumis' },
-  { id: 'kambing', name: 'Jenggot Kambing' }, { id: 'lebat', name: 'Brewok Lebat' },
-];
+export { HAIRS as HAIR, BEARDS as BEARD, FACES, BROWS, EYES } from './model.js';
+import { HAIRS, BEARDS, FACES, EYES } from './model.js';
+export const GENDERS = [{ id: 'm', name: 'Laki-laki' }, { id: 'f', name: 'Perempuan' }];
 export const SKINS = ['#f3d2b3', '#e6b98f', '#d9a274', '#c68a5c', '#b07446', '#965e38', '#7a4a2a', '#5a361f'];
 export const HAIRCOL = ['#111111', '#2b1b10', '#4a2e18', '#7a5230', '#b08850', '#d8c08a', '#8a1a1a', '#e8e8e8', '#1f3fa8', '#e33aa0'];
 export const KITCOL = ['#c8102e', '#ffffff', '#111111', '#1f4fd1', '#ffcc00', '#18a058', '#7a2ad1', '#ff6a00', '#00b8d4', '#d4a017', '#ff3fa0', '#555555'];
@@ -90,19 +92,26 @@ export const BYON_CHATS = ['"Lu cuma jago di sosmed!"', '"Gue bakal bikin lu tid
 const asia = ['MY', 'TH', 'PH', 'VN', 'SG', 'JP', 'KR', 'CN', 'IN'];
 const world = ['US', 'GB', 'AU', 'BR', 'MX', 'RU', 'NG', 'NL', 'FR', 'TR', 'JP', 'TH'];
 
-export function randomAppearance(countryId) {
+export function randomAppearance(countryId, gender = 'm') {
   const c = countryById(countryId);
   let skinIdx;
   if (['ng', 'br'].includes(c.region)) skinIdx = Math.floor(rand(4, 8));
   else if (['jp', 'kr', 'cn', 'ru', 'nl', 'fr', 'en'].includes(c.region)) skinIdx = Math.floor(rand(0, 4));
   else skinIdx = Math.floor(rand(2, 7));
+  const f = gender === 'f';
+  const hairPool = f ? ['gondrong', 'cepol', 'crop', 'gondrong', 'cepol'] : ['cepak', 'belah', 'botak', 'cepak', 'belah', 'crop', 'gondrong'];
+  const asianEye = ['id', 'my', 'th', 'ph', 'vn', 'jp', 'kr', 'cn', 'in', 'ng', 'mx', 'tr'].includes(c.region);
   return {
+    gender: f ? 'f' : 'm',
     skin: SKINS[Math.min(7, skinIdx)],
-    hair: pick(HAIR).id,
+    hair: pick(hairPool),
     hairColor: Math.random() < 0.8 ? pick(HAIRCOL.slice(0, 3)) : pick(HAIRCOL),
-    beard: pick(BEARD).id,
+    beard: f ? 'none' : pick(['none', 'none', 'lebat']),
+    face: pick(FACES).id,
+    brow: f ? 'tipis' : (Math.random() < 0.85 ? 'tebal' : 'tipis'),
+    eye: asianEye || Math.random() < 0.5 ? pick(EYES.slice(0, 3)) : pick(EYES),
     shorts: pick(KITCOL), gloves: pick(KITCOL),
-    height: Math.round(rand(163, 192)), weight: Math.round(rand(58, 95)),
+    height: f ? Math.round(rand(155, 178)) : Math.round(rand(163, 192)), weight: f ? Math.round(rand(48, 72)) : Math.round(rand(58, 95)),
   };
 }
 
@@ -119,10 +128,11 @@ export function generateOpponent(countryId, rating, opts = {}) {
   const pool = NAMES[c.region] || NAMES.id;
   const style = opts.style || (c.region === 'th' ? 'muaythai' : (c.region === 'id' ? pick(['silat', 'tinju', 'kickboxing', 'mma', 'muaythai']) : pick(STYLES).id));
   const wins = opts.wins ?? Math.max(0, Math.round(rating / 5 + rand(-3, 6)));
+  const fem = opts.gender === 'f';
   return {
-    name: `${pick(pool.f)} ${pick(pool.l)}`,
-    nick: pick(NICKS), country: c.id, style,
-    app: randomAppearance(c.id),
+    name: `${fem ? pick(NAMES_F[c.region] || NAMES_F.id) : pick(pool.f)} ${pick(pool.l)}`,
+    nick: pick(fem ? NICKS_F : NICKS), country: c.id, style,
+    app: randomAppearance(c.id, fem ? 'f' : 'm'),
     stats: makeStats(style, rating),
     record: { w: wins, l: Math.max(0, Math.round(rand(0, wins / 2.5))), ko: Math.round(wins * rand(0.3, 0.7)) },
   };
@@ -134,12 +144,12 @@ export function opponentCountryFor(tier, playerCountry) {
   return pick(world.filter(x => x !== playerCountry));
 }
 
-export function buildLadder(tierIdx, playerCountry) {
+export function buildLadder(tierIdx, playerCountry, gender = 'm') {
   const tier = TIERS[tierIdx];
   const list = [];
   for (let i = 0; i < tier.count; i++) {
     const r = Math.round(tier.rating[0] + (tier.rating[1] - tier.rating[0]) * (i / (tier.count - 1)));
-    const o = generateOpponent(opponentCountryFor(tier, playerCountry), r);
+    const o = generateOpponent(opponentCountryFor(tier, playerCountry), r, { gender });
     o.rank = tier.count - i;
     o.result = null;
     list.push(o);
@@ -173,7 +183,7 @@ export const Save = {
   last() { try { const n = +localStorage.getItem('fi27_last'); return n && this.load(n) ? n : 0; } catch (e) { return 0; } },
 };
 
-export const DEFAULT_SETTINGS = { master: 0.9, crowd: 0.8, sfx: 0.9, music: 0.55, shake: true, quality: 'auto', roundTime: 90, difficulty: 1, aspect: 'full', vibrate: true, voice: true, hints: true, res: 'auto', cutscene: 'full', v: 2 };
+export const DEFAULT_SETTINGS = { master: 0.9, crowd: 0.8, sfx: 0.9, music: 0.55, shake: true, quality: 'auto', roundTime: 90, difficulty: 1, aspect: 'full', vibrate: true, voice: true, hints: true, res: 'auto', cutscene: 'full', commentary: true, v: 2 };
 export function loadSettings() {
   try {
     const s = Object.assign({}, DEFAULT_SETTINGS, JSON.parse(localStorage.getItem('fi27_settings') || '{}'));
@@ -187,7 +197,7 @@ export function newCareer(f) {
   return {
     version: 1,
     fighter: f,
-    tier: 0, ladder: buildLadder(0, f.country),
+    tier: 0, ladder: buildLadder(0, f.country, f.app && f.app.gender),
     record: { w: 0, l: 0, d: 0, ko: 0 },
     money: 250000, fame: 0, xp: 3, week: 1,
     titles: [], history: [], byonDone: [],

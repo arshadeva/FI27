@@ -1,6 +1,7 @@
 // Model 3D manusia prosedural (HD) + sistem animasi pose untuk FI27
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MODEL, buildModelFighter, disposeModel } from './model.js';
 
 export const GFX = { quality: 'high', shadows: true, seg: 18 };
 
@@ -60,6 +61,14 @@ export function shade(hex, f) { const c = new THREE.Color(hex); c.multiplyScalar
  * opts.outfit: 'fight' | 'weigh' | 'tee' | 'coach' | 'ref'
  */
 export function buildFighter(app, opts = {}) {
+  if (MODEL.ready) {
+    MODEL.quality = GFX.quality;
+    try {
+      const r = buildModelFighter(app, opts, GFX.shadows);
+      if ((opts.outfit || (opts.referee ? 'ref' : 'fight')) === 'fight') addGloves(r.J, app.gloves || '#c8102e');
+      return r;
+    } catch (e) { console.error('model gagal, pakai prosedural', e); }
+  }
   const outfit = opts.outfit || (opts.referee ? 'ref' : 'fight');
   const w = THREE.MathUtils.clamp(1 + ((app.weight || 75) - 75) / 110, 0.82, 1.3);
   const sw = Math.sqrt(w);
@@ -187,6 +196,20 @@ export function buildFighter(app, opts = {}) {
   root.userData.scale = scale;
   mergeStatic(root);
   return { root, J };
+}
+
+// sarung tinju untuk model asli (menempel di sendi tangan proxy)
+function addGloves(J, col) {
+  const gloveM = mat(col, 0.3, 0.06, { envMapIntensity: 0.9 });
+  const whiteM = mat('#f2f2f2', 0.6);
+  for (const sd of [1, -1]) {
+    const hand = J[sd > 0 ? 'lHand' : 'rHand'];
+    const g = new THREE.Group(); g.position.y = -0.055; hand.add(g);
+    g.add(mesh(sphere(0.074), gloveM, 0, -0.012, 0.008, 0.95, 1.2, 1.1));
+    const th = mesh(capsule(0.024, 0.05), gloveM, -sd * 0.052, -0.0, 0.04); th.rotation.set(0.4, 0, sd * 0.45); g.add(th);
+    g.add(mesh(cyl(0.05, 0.058, 0.1), gloveM, 0, 0.07, 0));
+    g.add(mesh(cyl(0.052, 0.052, 0.022), whiteM, 0, 0.1, 0));
+  }
 }
 
 // Gabungkan mesh statis per sendi & material => draw call jauh lebih sedikit (lebih ringan)
@@ -471,6 +494,7 @@ export class Animator {
     this.base = name;
     this.apply(0);
     this.J.body.position.y = name === 'down' ? 0.13 : 0;
+    if (this.J.__sync) this.J.__sync();
   }
   setBase(name) { this.base = name; }
   play(name, dur) { if (!CLIPS[name]) return; this.clip = name; this.t = 0; this.dur = dur; }
@@ -558,11 +582,12 @@ export class Animator {
       J.lHip.rotation.z += this.move.s * 0.15 * s; J.rHip.rotation.z += this.move.s * 0.15 * s;
       if (!fighting) { J.lSh.rotation.x -= s * 0.3 * a; J.rSh.rotation.x += s * 0.3 * a; J.hips.rotation.y += s * 0.06; }
     }
-    J.hips.position.y = 1.0 + dy;
+    J.hips.position.y = (J.hips.userData.h || 1.0) + dy;
     J.hips.position.z = c.dz;
     const by = b === 'down' ? 0.13 : 0;
     J.body.position.y += (by - J.body.position.y) * Math.min(1, dt0 * 6);
+    if (J.__sync) J.__sync();
   }
 }
 
-export function disposeObject() { /* geometri & material di-cache, dibagi antar karakter */ }
+export function disposeObject(root) { if (root && root.userData.model) disposeModel(root); }

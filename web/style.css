@@ -357,3 +357,10 @@ input.txt{touch-action:auto;user-select:text;-webkit-user-select:text}
 .sw{gap:.5em}
 .pausebtn.statbtn{left:calc(50% + 3.6em)}
 .pausebtn:not(.statbtn){left:calc(50% - 2em)}
+
+/* ===== v1.3: komentator ===== */
+#comm { position: absolute; left: 50%; bottom: 1.1em; transform: translate(-50%, 0.6em); max-width: 42%; display: flex; align-items: center; gap: .55em;
+  padding: .5em 1em; border-radius: 2em; background: rgba(8, 10, 16, .78); border: 1px solid rgba(255, 255, 255, .14); color: #fff; font-size: .82em; line-height: 1.3;
+  opacity: 0; transition: opacity .3s, transform .3s; pointer-events: none; z-index: 6; }
+#comm.on { opacity: 1; transform: translate(-50%, 0); }
+#comm svg { width: 1.2em; height: 1.2em; flex: none; color: #ffcc33; }

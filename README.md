@@ -1,7 +1,7 @@
 # FI27 — Fighter Indonesia 27
 **by Oscar Mandala**
 
-Game fighter 3D **offline** untuk Android (landscape 16:9). Dibuat dengan Three.js (WebGL) dan dibungkus sebagai APK Android native (WebView + WebViewAssetLoader). Semua grafis 3D dan suara (sorakan penonton, bel ronde, peluit wasit, pukulan, musik menu) dibuat secara prosedural, jadi ukuran APK kecil dan tidak butuh internet.
+Game fighter 3D **offline** untuk Android (landscape 16:9). Dibuat dengan Three.js (WebGL) dan dibungkus sebagai APK Android native (WebView + WebViewAssetLoader). Karakter memakai model 3D manusia asli (gratis, CC0) dengan tekstur kulit, otot, wajah dan rambut sungguhan; arena dan suara (sorakan penonton, bel ronde, peluit wasit, pukulan, musik lobby) dibuat prosedural, jadi APK tetap kecil dan tidak butuh internet.
 
 ## Fitur
 - **Mode Karir** ala "Become a Legend": Tarung Tarkam → Semi Profesional → Profesional Nasional → Antar Negara (Asia) → Kejuaraan Dunia → Legenda.
@@ -19,6 +19,9 @@ Game fighter 3D **offline** untuk Android (landscape 16:9). Dibuat dengan Three.
 - **Penonton berbentuk manusia** (kaki, badan, kepala, rambut/topi, lengan) yang bersorak, tepuk tangan, dan **fans yang memotret pakai HP dengan flash**; animasinya dihitung di GPU jadi ringan.
 - **Layar penuh** (tidak ada bar hitam di HP layar lebar), **tombol KEMBALI** di layar, tombol tarung lebih berjarak.
 - Gerakan lebih halus: animasi sendi pakai pegas teredam + kurva spline, gerak petarung berakselerasi, kamera dihaluskan.
+- **v1.3 — Model 3D asli**: badan berotot bertekstur (normal map), wajah jelas, **7 template wajah** (Standar, Rahang Kotak, Tirus, Bulat, Tegas, Hidung Mancung, Petarung), **rambut sungguhan** (Botak, Cepak, Crop Pendek, Belah Samping, Gondrong, Cepol/Kuncir) dengan warna bebas, alis tebal/tipis, warna mata, brewok, pilihan **petarung laki-laki / perempuan**. Celana, sepatu, kaos wasit & jaket pelatih mengikuti gerak tubuh. Animasi lama di-retarget ke kerangka model (65 tulang, jari mengepal saat bertarung).
+- **Komentator** pertandingan (teks + suara) yang bereaksi pada pukulan telak, kombo, tendangan, elakan, knockdown, bangkit, akhir ronde, KO/keputusan juri. Suara wasit & komentator memakai **Text-to-Speech bawaan Android** (bahasa Indonesia bila terpasang).
+- **Musik lobby** baru: groove santai + bonang/gamelan dan gong (prosedural, tanpa file).
 - Kamera samping yang stabil (tidak bikin pusing), guncangan kamera bisa dimatikan, grafis Rendah/Sedang/Tinggi + penyesuaian performa otomatis.
 
 ## Kontrol
@@ -44,5 +47,9 @@ keytool -genkeypair -v -keystore fi27.jks -alias fi27 -keyalg RSA -keysize 2048 
 ```
 
 ## Struktur
-- `web/src` — kode game (main, fight, fighter, arena, audio, ui, data)
+- `web/src` — kode game (main, fight, fighter, model, commentary, arena, crowd, cinematics, audio, ui, data)
+- `web/models` — model GLB + tekstur karakter (dikompres)
+
+## Kredit aset
+- Model karakter & rambut: **Universal Base Characters** oleh **Quaternius** (lisensi CC0 / domain publik) — quaternius.com
 - `android/` — proyek Android (Java, AGP 8.11, compileSdk/targetSdk 36, minSdk 24)

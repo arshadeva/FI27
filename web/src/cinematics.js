@@ -1,6 +1,6 @@
 // Adegan sinematik pra-tanding: Konferensi Pers & Timbang Badan
 import * as THREE from 'three';
-import { buildFighter, Animator, mat, GFX } from './fighter.js';
+import { buildFighter, Animator, mat, GFX, disposeObject } from './fighter.js';
 import { textTexture } from './arena.js';
 import { createCrowd } from './crowd.js';
 import { audio } from './audio.js';
@@ -145,6 +145,7 @@ class Cutscene {
     cam.position.copy(this.camPos); cam.lookAt(this.camLook);
   }
   dispose() {
+    this.scene.traverse(o => { if (o.userData && o.userData.model) disposeObject(o); });
     this.scene.traverse(o => { if (o.isInstancedMesh || (o.material && o.material.map && o.material.map.isCanvasTexture)) { o.geometry && o.geometry.dispose(); } });
   }
 }

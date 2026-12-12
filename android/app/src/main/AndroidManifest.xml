@@ -2,6 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Android 11+: agar bisa terhubung ke mesin Text-to-Speech (suara wasit & komentator) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
 
     <application

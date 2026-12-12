@@ -304,19 +304,33 @@ export class AudioEngine {
     o.connect(lp); lp.connect(g); g.connect(this.sfxBus); o.start(t); o.stop(t + 0.5);
   }
 
-  // suara wasit / announcer (Text-to-Speech jika tersedia offline)
-  say(text, rate = 1, pitch = 0.8) {
+  // suara wasit / announcer / komentator: TTS bawaan Android (jembatan native) atau Web Speech
+  // opt: { flush: putus suara sebelumnya, ifIdle: hanya bila sedang diam }
+  say(text, rate = 1, pitch = 0.8, opt = {}) {
+    if (!this.voiceOn || !text) return false;
     try {
-      if (!window.speechSynthesis || !this.voiceOn) return;
+      const A = window.AndroidApp;
+      if (A && A.speak && (!A.ttsReady || A.ttsReady())) {
+        if (opt.ifIdle && A.isSpeaking && A.isSpeaking()) return false;
+        A.speak(String(text), rate, pitch + 0.2, !!opt.flush);
+        return true;
+      }
+      if (!window.speechSynthesis) return false;
+      if (opt.ifIdle && (speechSynthesis.speaking || speechSynthesis.pending)) return false;
+      if (opt.flush) speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'id-ID'; u.rate = rate; u.pitch = pitch; u.volume = Math.min(1, this.vol.master * this.vol.sfx + 0.1);
       const vs = speechSynthesis.getVoices();
-      const v = vs.find(v => /id[-_]ID/i.test(v.lang)) || vs.find(v => /^en/i.test(v.lang));
+      const v = vs.find(v => /id[-_]ID|in[-_]ID/i.test(v.lang)) || vs.find(v => /^en/i.test(v.lang));
       if (v) u.voice = v;
       speechSynthesis.speak(u);
-    } catch (e) { /* abaikan */ }
+      return true;
+    } catch (e) { return false; }
   }
-  stopSpeech() { try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) { } }
+  stopSpeech() {
+    try { const A = window.AndroidApp; if (A && A.stopSpeech) A.stopSpeech(); } catch (e) { }
+    try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) { }
+  }
 
   // ===== Musik menu (sequencer sederhana) =====
   startMusic(style = 'menu') {
@@ -325,7 +339,7 @@ export class AudioEngine {
     this.stopMusic();
     this.musicOn = true; this.musicStyle = style;
     this.step = 0; this.nextNote = this.ctx.currentTime + 0.1;
-    this.bpm = style === 'showbiz' ? 118 : style === 'walkout' ? 128 : style === 'calm' ? 84 : 96;
+    this.bpm = style === 'showbiz' ? 118 : style === 'walkout' ? 128 : style === 'calm' ? 84 : 90;
     this.musicTimer = setInterval(() => this._schedule(), 50);
   }
   stopMusic() {
@@ -338,10 +352,69 @@ export class AudioEngine {
     const spb = 60 / this.bpm / 4;
     while (this.nextNote < ctx.currentTime + 0.2) {
       this._playStep(this.step, this.nextNote);
-      this.nextNote += spb; this.step = (this.step + 1) % 64;
+      this.nextNote += spb * (this.musicStyle === 'menu' && this.step % 2 === 0 ? 1.12 : this.musicStyle === 'menu' ? 0.88 : 1); this.step = (this.step + 1) % 256;
     }
   }
+  // musik lobby: groove hip-hop santai + bonang/gamelan, 16 bar dengan bagian intro/verse/hook
+  _menuStep(s, t) {
+    const ctx = this.ctx, bus = this.musicBus;
+    const hz = n => 440 * Math.pow(2, (n - 69) / 12);
+    const barAll = Math.floor(s / 16), bar = barAll % 4, st = s % 16;
+    const sect = barAll < 4 ? 0 : barAll < 12 ? 1 : 2; // 0 intro, 1 verse, 2 hook
+    const prog = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]]; // Am F C G
+    const ch = prog[bar], root = ch[0] - 24;
+    const noise = (f, type, a, d, len, q = 0.8) => {
+      const n = ctx.createBufferSource(); n.buffer = this.white;
+      const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+      const g = ctx.createGain(); this._env(g, t, 0.002, a, d); n.connect(fl); fl.connect(g); g.connect(bus); n.start(t, Math.random()); n.stop(t + len);
+    };
+    if (sect > 0) {
+      if (st === 0 || st === 10 || (sect === 2 && st === 7)) { // kick boom-bap
+        const o = ctx.createOscillator(); o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.18);
+        const g = ctx.createGain(); this._env(g, t, 0.002, 0.95, 0.3); o.connect(g); g.connect(bus); o.start(t); o.stop(t + 0.35);
+      }
+      if (st === 4 || st === 12) { noise(1500, 'bandpass', 0.5, 0.2, 0.25); noise(4000, 'highpass', 0.15, 0.12, 0.15); }
+      if (st % 2 === 0 || (sect === 2 && st % 4 === 3)) noise(8000, 'highpass', st % 4 === 2 ? 0.1 : 0.06, 0.04, 0.06);
+      // bass
+      const bp = [0, -1, -1, 0, -1, -1, 12, -1, 0, -1, 7, -1, -1, 0, 10, -1];
+      if (bp[st] >= 0) {
+        const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = hz(root + bp[st]);
+        const g = ctx.createGain(); this._env(g, t, 0.01, 0.55, 0.3); o.connect(g); g.connect(bus); o.start(t); o.stop(t + 0.35);
+      }
+    }
+    // pad / electric piano chord
+    if (st === 0 || (sect > 0 && st === 8)) {
+      ch.forEach((n, i) => {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = hz(n);
+        const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = hz(n) * 2.001;
+        const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.045, t + 0.02 + i * 0.015); g.gain.exponentialRampToValueAtTime(0.0008, t + 1.6);
+        const g2 = ctx.createGain(); g2.gain.value = 0.25;
+        o.connect(g); o2.connect(g2); g2.connect(g); g.connect(bus); o.start(t); o2.start(t); o.stop(t + 1.7); o2.stop(t + 1.7);
+      });
+    }
+    // bonang / saron (pentatonik pelog-ish), lebih rapat di hook
+    const mel = sect === 2 ? [0, 2, 4, 2, 5, 4, 2, 0, 4, 5, 7, 5, 4, 2, 4, -1] : [0, -1, 2, -1, 4, -1, 2, -1, 5, -1, 4, -1, 2, -1, -1, -1];
+    const scale = [0, 1, 3, 7, 8, 12, 13, 15];
+    if (mel[st] >= 0 && (sect > 0 || st % 4 === 0)) {
+      const n = 69 + scale[(mel[st] + bar * 2) % scale.length] - (bar === 1 ? 4 : bar === 2 ? 2 : 0);
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = hz(n);
+      const m = ctx.createOscillator(); m.type = 'sine'; m.frequency.value = hz(n) * 3.5;
+      const mg = ctx.createGain(); mg.gain.setValueAtTime(hz(n) * 1.2, t); mg.gain.exponentialRampToValueAtTime(1, t + 0.5);
+      m.connect(mg); mg.connect(o.frequency);
+      const g = ctx.createGain(); this._env(g, t, 0.002, sect === 2 ? 0.07 : 0.055, 0.9);
+      o.connect(g); g.connect(bus); o.start(t); m.start(t); o.stop(t + 1.0); m.stop(t + 1.0);
+    }
+    // gong di awal tiap 8 bar
+    if (s % 128 === 0) {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = hz(33);
+      const o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = hz(33) * 1.48;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.2, t + 0.05); g.gain.exponentialRampToValueAtTime(0.001, t + 4);
+      o.connect(g); o2.connect(g); g.connect(bus); o.start(t); o2.start(t); o.stop(t + 4); o2.stop(t + 4);
+    }
+  }
+
   _playStep(s, t) {
+    if (this.musicStyle === 'menu') return this._menuStep(s, t);
     const ctx = this.ctx, bus = this.musicBus;
     const bar = Math.floor(s / 16) % 4, st = s % 16;
     const roots = [45, 41, 43, 40]; // A F G E (minor epic)

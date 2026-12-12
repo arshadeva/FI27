@@ -163,6 +163,13 @@ export class UI {
     el.textContent = `${n} HIT COMBO!`; el.classList.add('on');
     clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), 900);
   }
+  comm(txt) {
+    let el = $('comm');
+    if (!el) { el = document.createElement('div'); el.id = 'comm'; this.hud.appendChild(el); }
+    el.innerHTML = `${icon('mic')}<span>${esc(txt)}</span>`;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    clearTimeout(this._commT); this._commT = setTimeout(() => el.classList.remove('on'), 4200);
+  }
   feed(txt) {
     const el = $('feed'); if (!el) return;
     const d = document.createElement('div'); d.textContent = txt; el.prepend(d);
