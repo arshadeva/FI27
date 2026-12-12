@@ -1,1 +1,40 @@
-# FI27
+# FI27 — Fighter Indonesia 27
+**by Oscar Mandala**
+
+Game fighter 3D **offline** untuk Android (landscape 16:9). Dibuat dengan Three.js (WebGL) dan dibungkus sebagai APK Android native (WebView + WebViewAssetLoader). Semua grafis 3D dan suara (sorakan penonton, bel ronde, peluit wasit, pukulan, musik menu) dibuat secara prosedural, jadi ukuran APK kecil dan tidak butuh internet.
+
+## Fitur
+- **Mode Karir** ala "Become a Legend": Tarung Tarkam → Semi Profesional → Profesional Nasional → Antar Negara (Asia) → Kejuaraan Dunia → Legenda.
+- **Buat Petarung**: nama, julukan, asal negara (20 negara), gaya tarung (Tinju, Muay Thai, Pencak Silat, Kickboxing, MMA), tinggi, berat, warna kulit, 10 gaya rambut, warna rambut, jenggot/kumis, warna celana & sarung tinju.
+- **Mode Nyali Combat**: tarung showbiz ala BYON dengan panggung neon, trash talk, dan bayaran besar (bisa juga dari menu karir).
+- **Tarung Cepat**: pilih arena, kesulitan, jumlah ronde.
+- **Save / Load**: 3 slot, autosave setelah tiap pertarungan karir, simpan manual dari menu karir.
+- Wasit 3D (hitungan knockdown), juri (keputusan angka), knockdown / KO / TKO, kombo, stamina, blok, hindar, serangan spesial.
+- Penonton 3D yang bersorak, suara penonton dinamis, bel ronde, peluit wasit, suara wasit (TTS jika tersedia).
+- Kamera samping yang stabil (tidak bikin pusing), guncangan kamera bisa dimatikan, grafis Rendah/Sedang/Tinggi + penyesuaian performa otomatis.
+
+## Kontrol
+Joystick kiri: gerak (kanan maju, kiri mundur, atas/bawah memutar). Tombol: JAB (2x = straight), HOOK, TENDANG/UPPER, BLOK (tahan), HINDAR, SPESIAL. Saat knockdown: ketuk tombol cepat untuk bangkit.
+Keyboard (browser): WASD, J, K, L, I/Shift, Spasi, U, Esc.
+
+## Build APK
+APK dibuat otomatis oleh **GitHub Actions** (`.github/workflows/build-apk.yml`) di setiap push:
+- File APK ada di tab **Releases** (tag `v1.0.<nomor>`) dan sebagai **artifact** di tab Actions.
+
+Build lokal:
+```bash
+cd web && npm ci && npm run build      # bundle game ke android/app/src/main/assets/www
+cd ../android && gradle assembleRelease # butuh JDK 17 + Android SDK 36
+```
+
+### Tanda tangan APK (opsional, disarankan)
+Tanpa secret, APK ditandatangani debug key yang berbeda tiap build (update harus uninstall dulu, data save ikut terhapus).
+Agar bisa update tanpa uninstall, buat keystore sekali lalu isi GitHub Secrets:
+`KEYSTORE_BASE64` (isi `base64 -w0 fi27.jks`), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+```bash
+keytool -genkeypair -v -keystore fi27.jks -alias fi27 -keyalg RSA -keysize 2048 -validity 10000
+```
+
+## Struktur
+- `web/src` — kode game (main, fight, fighter, arena, audio, ui, data)
+- `android/` — proyek Android (Java, AGP 8.11, compileSdk/targetSdk 36, minSdk 24)
