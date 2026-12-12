@@ -281,12 +281,12 @@ export class Controls {
     c.innerHTML = `
       <div class="joy" id="joy"><div class="joybase" id="joybase"><div class="joyknob" id="joyknob"></div></div></div>
       <div class="abtns" id="abtns">
-        <div class="ab" data-b="block" style="right:1.2em;bottom:1.2em;width:6.4em;height:6.4em">${icon('shield')}BLOK</div>
-        <div class="ab big" data-b="jab" style="right:8.4em;bottom:1.2em;width:7em;height:7em">${icon('fist')}JAB</div>
-        <div class="ab big" data-b="hook" style="right:1.3em;bottom:8.4em;width:7em;height:7em">${icon('burst')}HOOK</div>
-        <div class="ab" data-b="kick" style="right:9em;bottom:9em;width:5.8em;height:5.8em">${icon(kick ? 'kick' : 'upper')}${kick ? 'TENDANG' : 'UPPER'}</div>
-        <div class="ab" data-b="dodge" style="right:16.2em;bottom:1.4em;width:5.2em;height:5.2em">${icon('dodge')}HINDAR</div>
-        <div class="ab sp" data-b="special" style="right:2.2em;bottom:16.2em;width:5.2em;height:5.2em">${icon('bolt')}SPESIAL</div>
+        <div class="ab" data-b="block" style="right:1.6em;bottom:1.6em;width:6.2em;height:6.2em">${icon('shield')}BLOK</div>
+        <div class="ab big" data-b="jab" style="right:10.4em;bottom:1.4em;width:7.2em;height:7.2em">${icon('fist')}JAB</div>
+        <div class="ab big" data-b="hook" style="right:1.4em;bottom:10.2em;width:7.2em;height:7.2em">${icon('burst')}HOOK</div>
+        <div class="ab" data-b="kick" style="right:10.9em;bottom:11em;width:6em;height:6em">${icon(kick ? 'kick' : 'upper')}${kick ? 'TENDANG' : 'UPPER'}</div>
+        <div class="ab" data-b="dodge" style="right:20.2em;bottom:1.9em;width:5.4em;height:5.4em">${icon('dodge')}HINDAR</div>
+        <div class="ab sp" data-b="special" style="right:2.3em;bottom:20em;width:5.4em;height:5.4em">${icon('bolt')}SPESIAL</div>
       </div>`;
     this.game.ui.btnSpecial = c.querySelector('[data-b=special]');
     const joy = c.querySelector('#joy'), base = c.querySelector('#joybase'), knob = c.querySelector('#joyknob');

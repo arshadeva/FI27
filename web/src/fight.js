@@ -42,6 +42,7 @@ function followPath(o, dt) {
 class Person {
   constructor(app, outfit, pose) {
     const { root, J } = buildFighter(app, { outfit });
+    root.traverse(o => { if (o.isMesh) o.castShadow = false; }); // hemat: hanya petarung yang berbayang
     this.root = root; this.J = J; this.anim = new Animator(J, pose);
     this.pos = new THREE.Vector3(); this.yaw = 0;
   }
@@ -250,8 +251,14 @@ class Combatant {
       if (this.stateT > 0.38) this.state = 'idle';
     }
     let mf = 0, ms = 0;
-    if ((this.state === 'idle' || this.state === 'block') && f.phase === 'fight') {
-      mf = this.moveIn.f; ms = this.moveIn.s;
+    // input dihaluskan (akselerasi/pengereman), gerak tidak patah-patah
+    if (!this.mvIn) this.mvIn = { f: 0, s: 0 };
+    const canMove = (this.state === 'idle' || this.state === 'block') && f.phase === 'fight';
+    const ka = 1 - Math.exp(-(canMove ? 11 : 16) * dt);
+    this.mvIn.f += ((canMove ? this.moveIn.f : 0) - this.mvIn.f) * ka;
+    this.mvIn.s += ((canMove ? this.moveIn.s : 0) - this.mvIn.s) * ka;
+    if (canMove) {
+      mf = this.mvIn.f; ms = this.mvIn.s;
       const speed = (1.8 + this.s.speed / 100 * 1.3) * (this.state === 'block' ? 0.5 : 1) * (this.stam < 15 ? 0.7 : 1);
       const fw = opp.pos.clone().sub(this.pos).setY(0); const dist = fw.length(); fw.normalize();
       const side = new THREE.Vector3(fw.z, 0, -fw.x);
@@ -259,10 +266,10 @@ class Combatant {
       if (dist < 0.85 && mf > 0) v.addScaledVector(fw, -mf * speed);
       this.pos.addScaledVector(v, dt);
     }
-    this.anim.move.f = mf; this.anim.move.s = ms;
+    if (!this.scripted || f.phase === 'fight') { this.anim.move.f = mf; this.anim.move.s = ms; }
     if (this.state !== 'down' && this.state !== 'ko') {
       const target = Math.atan2(opp.pos.x - this.pos.x, opp.pos.z - this.pos.z);
-      this.yaw = lerpAngle(this.yaw, target, dt * 12);
+      this.yaw = lerpAngle(this.yaw, target, 1 - Math.exp(-10 * dt));
     }
     const R = f.arena.R - 0.35;
     this.pos.x = clamp(this.pos.x, -R, R); this.pos.z = clamp(this.pos.z, -R, R); this.pos.y = 0;
@@ -932,7 +939,7 @@ export class Fight {
       }
       default: {
         if (this.camAngle == null || !this.camInit) { if (this.camAngle == null) this.camAngle = targetAngle; }
-        this.camAngle = lerpAngle(this.camAngle, targetAngle, dt * 2.2);
+        this.camAngle = lerpAngle(this.camAngle, targetAngle, 1 - Math.exp(-1.8 * dt));
         const dir = this.camDir();
         let dist = 3.6 + sep * 0.75, h = 1.75;
         look = mid.clone(); look.y = 1.1;
@@ -945,8 +952,8 @@ export class Fight {
     }
     if (this.camAngle == null) this.camAngle = targetAngle;
     if (!this.camInit) { this.camPos.copy(pos); this.camLook.copy(look); this.camInit = true; }
-    this.camPos.lerp(pos, Math.min(1, dt * kp));
-    this.camLook.lerp(look, Math.min(1, dt * kl));
+    this.camPos.lerp(pos, 1 - Math.exp(-kp * dt));
+    this.camLook.lerp(look, 1 - Math.exp(-kl * dt));
     cam.position.copy(this.camPos);
     if (this.shakeAmt > 0.001) {
       cam.position.x += (Math.random() - 0.5) * this.shakeAmt; cam.position.y += (Math.random() - 0.5) * this.shakeAmt;

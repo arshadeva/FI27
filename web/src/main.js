@@ -14,7 +14,7 @@ import {
   randomAppearance, pick, rand, clamp,
 } from './data.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const STAT_NAMES = { power: 'Kekuatan', speed: 'Kecepatan', stamina: 'Stamina', defense: 'Pertahanan', chin: 'Daya Tahan', technique: 'Teknik' };
 const TRAIN = [
   { k: 'power', name: 'Angkat Beban', ic: 'dumbbell', d: 'Pukulan & tendangan makin keras.' },
@@ -100,7 +100,7 @@ class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = GFX.shadows;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 160);
     try {
       const pm = new THREE.PMREMGenerator(this.renderer);
@@ -126,6 +126,9 @@ class Game {
     window.addEventListener('pointerdown', unlock, { once: true });
     window.addEventListener('keydown', unlock, { once: true });
     window.fi27Back = () => this.back();
+    this.backBtn = document.getElementById('backBtn');
+    this.backBtn.innerHTML = icon('back') + '<span>KEMBALI</span>';
+    this.backBtn.addEventListener('click', (e) => { e.stopPropagation(); audio.click(); this.back(); });
     this.fps = { t: 0, n: 0, low: 0 };
     this.last = performance.now();
     this.loop = this.loop.bind(this);
@@ -135,11 +138,12 @@ class Game {
     let q = this.settings.quality;
     if (q === 'auto') {
       const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 4;
-      q = (cores <= 4 || mem <= 3) ? 'medium' : 'high';
+      q = (cores >= 8 && mem >= 6) ? 'high' : (cores <= 4 || mem <= 2) ? 'low' : 'medium';
     }
     GFX.quality = q; GFX.shadows = q !== 'low';
     const r = this.settings.res || 'auto';
-    this.targetH = r === '1080p' ? 1080 : r === '720p' ? 720 : (q === 'high' ? 1080 : 720);
+    // otomatis: tajam sesuai layar HP (maks 1080p), ringan di HP kentang
+    this.targetH = r === '1080p' ? 1080 : r === '720p' ? 720 : (q === 'low' ? 720 : 1080);
   }
   applyAudio() {
     const s = this.settings;
@@ -157,7 +161,7 @@ class Game {
     st.fontSize = (h / 720 * 16) + 'px';
     // resolusi render: 720p / 1080p (tidak pernah di bawah 720p kecuali layar asli lebih kecil)
     const native = h * (window.devicePixelRatio || 1);
-    const want = Math.min(native, Math.max(720, this.targetH * (this.dynScale || 1)));
+    const want = Math.min(native, Math.max(Math.min(720, this.targetH), this.targetH * (this.dynScale || 1)));
     const pr = Math.max(0.5, want / h);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
@@ -180,13 +184,17 @@ class Game {
     requestAnimationFrame(this.loop);
     let dt = (now - this.last) / 1000; this.last = now;
     if (dt > 0.1) dt = 0.1;
+    // haluskan dt agar gerakan tidak tersendat saat frame tidak rata
+    this.sdt = this.sdt ? this.sdt + (dt - this.sdt) * 0.3 : dt;
+    if (Math.abs(dt - this.sdt) < 0.02) dt = this.sdt;
     // pengaturan performa adaptif
     this.fps.t += dt; this.fps.n++;
     if (this.fps.t > 2) {
       const fps = this.fps.n / this.fps.t; this.fps.t = 0; this.fps.n = 0;
-      if (fps < 40 && (this.dynScale || 1) > 0.7) { this.fps.low++; if (this.fps.low >= 2) { this.dynScale = (this.dynScale || 1) * 0.8; this.fps.low = 0; this.resize(); } }
+      if (fps < 42 && (this.dynScale || 1) > 0.67) { this.fps.low++; if (this.fps.low >= 2) { this.dynScale = (this.dynScale || 1) * 0.8; this.fps.low = 0; this.resize(); } }
       else this.fps.low = 0;
     }
+    this.updateBackBtn();
     try {
       if (this.cut) {
         this.cut.update(dt);
@@ -204,6 +212,11 @@ class Game {
     } catch (e) { console.error(e); }
   }
 
+  updateBackBtn() {
+    const show = !this.cut && (this.fight ? this.ui.root.childElementCount > 0 : !!this.backFn);
+    if (show !== this._backShown) { this._backShown = show; this.backBtn.classList.toggle('on', show); }
+  }
+
   defaultFighter() {
     return { name: 'Bima Satria', nick: 'Garuda Muda', country: 'ID', style: 'silat', app: { skin: SKINS[3], hair: 'pendek', hairColor: '#111111', beard: 'none', height: 175, weight: 70, shorts: '#c8102e', gloves: '#c8102e' }, stats: makeStats('silat', 40) };
   }
@@ -213,6 +226,7 @@ class Game {
     const sk = document.getElementById('skipBtn');
     if ((this.cut || this.fight) && sk && sk.style.display !== 'none' && sk.onclick) { sk.onclick(); return true; }
     if (this.cut) return true;
+    if (this.fight && this.ui.root.childElementCount && this.backFn) { this.backFn(); return true; }
     if (this.fight) { if (!this.paused) this.pause(); else this.resume(); return true; }
     if (this.backFn) { this.backFn(); return true; }
     this.confirmExit();

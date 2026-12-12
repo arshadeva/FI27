@@ -1,5 +1,6 @@
 // Model 3D manusia prosedural (HD) + sistem animasi pose untuk FI27
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const GFX = { quality: 'high', shadows: true, seg: 18 };
 
@@ -184,7 +185,43 @@ export function buildFighter(app, opts = {}) {
   const scale = (app.height || 178) / 190;
   root.scale.setScalar(scale);
   root.userData.scale = scale;
+  mergeStatic(root);
   return { root, J };
+}
+
+// Gabungkan mesh statis per sendi & material => draw call jauh lebih sedikit (lebih ringan)
+function mergeStatic(root) {
+  const groups = [];
+  root.traverse(o => { if (o.isGroup || o === root) groups.push(o); });
+  for (const g of groups) {
+    const byMat = new Map();
+    for (const c of g.children) {
+      if (!c.isMesh || c.children.length || Array.isArray(c.material)) continue;
+      const k = c.material.uuid;
+      if (!byMat.has(k)) byMat.set(k, []);
+      byMat.get(k).push(c);
+    }
+    for (const list of byMat.values()) {
+      if (list.length < 2) continue;
+      try {
+        const geos = list.map(m => {
+          m.updateMatrix();
+          let geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+          for (const a of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(a)) geo.deleteAttribute(a);
+          if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+          if (!geo.attributes.normal) geo.computeVertexNormals();
+          geo.applyMatrix4(m.matrix);
+          return geo;
+        });
+        const merged = mergeGeometries(geos);
+        if (!merged) continue;
+        const mm = new THREE.Mesh(merged, list[0].material);
+        mm.castShadow = list.some(m => m.castShadow); mm.receiveShadow = list.some(m => m.receiveShadow);
+        list.forEach(m => g.remove(m));
+        g.add(mm);
+      } catch (e) { /* biarkan apa adanya */ }
+    }
+  }
 }
 
 function buildHead(head, app, skin, skinDark, hairM, darkM, outfit) {
@@ -430,6 +467,7 @@ export class Animator {
     const p = POSES[name] || POSES.guard;
     for (const n of J_NAMES) this.cur[n] = (p[n] || Z).slice();
     this.cur.dy = p.dy || 0; this.cur.dz = p.dz || 0;
+    this.vel = null;
     this.base = name;
     this.apply(0);
     this.J.body.position.y = name === 'down' ? 0.13 : 0;
@@ -445,32 +483,46 @@ export class Animator {
     const t = Math.min(1, this.t / this.dur);
     let i = 0; while (i < keys.length - 2 && t > keys[i + 1][0]) i++;
     const [t0, a] = keys[i], [t1, b] = keys[i + 1];
-    const k = ease(THREE.MathUtils.clamp((t - t0) / Math.max(0.0001, t1 - t0), 0, 1));
+    const pa = keys[Math.max(0, i - 1)][1], nb = keys[Math.min(keys.length - 1, i + 2)][1];
+    let u = THREE.MathUtils.clamp((t - t0) / Math.max(0.0001, t1 - t0), 0, 1);
+    // segmen awal & akhir: ease in/out; tengah: spline Catmull-Rom (tanpa berhenti di tiap key)
+    const first = i === 0, last = i === keys.length - 2;
+    if (first && last) u = ease(u); else if (first) u = u * u * (2 - u); else if (last) u = u * (2 - u);
+    const u2 = u * u, u3 = u2 * u;
+    const cr = (p0, p1, p2, p3) => 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 + (-p0 + 3 * p1 - 3 * p2 + p3) * u3);
     const out = {};
     for (const n of J_NAMES) {
-      const va = v3(a, n, base), vb = v3(b, n, base);
-      out[n] = [va[0] + (vb[0] - va[0]) * k, va[1] + (vb[1] - va[1]) * k, va[2] + (vb[2] - va[2]) * k];
+      const v0 = first ? v3(a, n, base) : v3(pa, n, base), v1 = v3(a, n, base), v2 = v3(b, n, base), v4 = last ? v2 : v3(nb, n, base);
+      out[n] = [cr(v0[0], v1[0], v2[0], v4[0]), cr(v0[1], v1[1], v2[1], v4[1]), cr(v0[2], v1[2], v2[2], v4[2])];
     }
-    const ady = a.dy ?? base.dy ?? 0, bdy = b.dy ?? base.dy ?? 0;
-    const adz = a.dz ?? base.dz ?? 0, bdz = b.dz ?? base.dz ?? 0;
-    out.dy = ady + (bdy - ady) * k; out.dz = adz + (bdz - adz) * k;
+    const sc = (k) => [pa, a, b, nb].map(x => x[k] ?? base[k] ?? 0);
+    const dy = sc('dy'), dz = sc('dz');
+    out.dy = cr(first ? dy[1] : dy[0], dy[1], dy[2], last ? dy[2] : dy[3]);
+    out.dz = cr(first ? dz[1] : dz[0], dz[1], dz[2], last ? dz[2] : dz[3]);
     return out;
   }
 
+  // pegas teredam kritis (halus, tanpa sentakan; stabil untuk dt besar)
+  _spring(c, v, i, g, w, dt) {
+    const x = c[i] - g, tmp = (v[i] + w * x) * dt, e = Math.exp(-w * dt);
+    v[i] = (v[i] - w * tmp) * e; c[i] = g + (x + tmp) * e;
+  }
   update(dt) {
     this.time += dt;
     if (this.clip) { this.t += dt; if (this.t >= this.dur) this.clip = null; }
     const tgt = this._target();
-    const k = 1 - Math.exp(-(this.clip ? 42 : this.speed) * dt);
-    const kb = 1 - Math.exp(-this.bodyK * dt);
+    if (!this.vel) { this.vel = {}; for (const n of J_NAMES) this.vel[n] = [0, 0, 0]; this.vel.d = [0, 0]; }
+    const w = this.clip ? 34 : this.speed * 1.25;
+    const wb = this.bodyK * 1.1;
     for (const n of J_NAMES) {
-      const c = this.cur[n], g = tgt[n] || Z;
-      const kk = n === 'body' ? kb : k;
-      c[0] += (g[0] - c[0]) * kk; c[1] += (g[1] - c[1]) * kk; c[2] += (g[2] - c[2]) * kk;
+      const c = this.cur[n], g = tgt[n] || Z, v = this.vel[n];
+      const ww = n === 'body' ? wb : w;
+      this._spring(c, v, 0, g[0], ww, dt); this._spring(c, v, 1, g[1], ww, dt); this._spring(c, v, 2, g[2], ww, dt);
     }
-    const kd = this.base === 'down' ? kb : k;
-    this.cur.dy += ((tgt.dy || 0) - this.cur.dy) * kd;
-    this.cur.dz += ((tgt.dz || 0) - this.cur.dz) * kd;
+    const wd = this.base === 'down' ? wb : w;
+    const cd = [this.cur.dy, this.cur.dz];
+    this._spring(cd, this.vel.d, 0, tgt.dy || 0, wd, dt); this._spring(cd, this.vel.d, 1, tgt.dz || 0, wd, dt);
+    this.cur.dy = cd[0]; this.cur.dz = cd[1];
     this.apply(dt);
   }
 
@@ -494,7 +546,8 @@ export class Animator {
     if (b === 'massage') { const m = Math.sin(tm * 9) * 0.12; J.lEl.rotation.x += m; J.rEl.rotation.x -= m; J.lSh.rotation.x += m * 0.4; J.rSh.rotation.x -= m * 0.4; }
     if (b === 'sitCorner') { J.chest.rotation.x += Math.sin(tm * 3.2) * 0.04; dy += Math.sin(tm * 3.2) * 0.005; } // terengah-engah
     if (b === 'flex' || b === 'flex2') { const q = Math.sin(tm * 7) * 0.04; J.lEl.rotation.z += q; J.rEl.rotation.z -= q; }
-    const mv = Math.hypot(this.move.f, this.move.s);
+    this.mvS = (this.mvS || 0) + (Math.hypot(this.move.f, this.move.s) - (this.mvS || 0)) * (1 - Math.exp(-10 * dt0));
+    const mv = this.mvS;
     if (mv > 0.05 && b !== 'down' && !b.startsWith('sit')) {
       this.walkPhase += mv * dt0 * (fighting ? 9 : 7.5);
       const s = Math.sin(this.walkPhase), a = Math.min(1, mv);

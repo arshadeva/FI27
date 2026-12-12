@@ -173,9 +173,13 @@ export const Save = {
   last() { try { const n = +localStorage.getItem('fi27_last'); return n && this.load(n) ? n : 0; } catch (e) { return 0; } },
 };
 
-export const DEFAULT_SETTINGS = { master: 0.9, crowd: 0.8, sfx: 0.9, music: 0.55, shake: true, quality: 'auto', roundTime: 90, difficulty: 1, aspect: '169', vibrate: true, voice: true, hints: true, res: 'auto', cutscene: 'full' };
+export const DEFAULT_SETTINGS = { master: 0.9, crowd: 0.8, sfx: 0.9, music: 0.55, shake: true, quality: 'auto', roundTime: 90, difficulty: 1, aspect: 'full', vibrate: true, voice: true, hints: true, res: 'auto', cutscene: 'full', v: 2 };
 export function loadSettings() {
-  try { return Object.assign({}, DEFAULT_SETTINGS, JSON.parse(localStorage.getItem('fi27_settings') || '{}')); } catch (e) { return Object.assign({}, DEFAULT_SETTINGS); }
+  try {
+    const s = Object.assign({}, DEFAULT_SETTINGS, JSON.parse(localStorage.getItem('fi27_settings') || '{}'));
+    if ((s.v || 0) < 2) { s.v = 2; s.aspect = 'full'; s.quality = 'auto'; s.res = 'auto'; } // v1.2: layar penuh & grafis otomatis baru
+    return s;
+  } catch (e) { return Object.assign({}, DEFAULT_SETTINGS); }
 }
 export function saveSettings(s) { try { localStorage.setItem('fi27_settings', JSON.stringify(s)); } catch (e) { } }
 

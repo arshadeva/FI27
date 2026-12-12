@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { buildFighter, Animator, mat, GFX } from './fighter.js';
 import { textTexture } from './arena.js';
+import { createCrowd } from './crowd.js';
 import { audio } from './audio.js';
 import { pick, rand, BYON_CHATS } from './data.js';
 
@@ -23,7 +24,8 @@ class Actor {
   update(dt) { this.root.position.copy(this.pos); this.root.rotation.y = this.yaw; this.anim.update(dt); }
 }
 
-function M(color, rough = 0.8, extra = {}) { return GFX.quality === 'low' ? new THREE.MeshLambertMaterial({ color, ...extra }) : new THREE.MeshStandardMaterial({ color, roughness: rough, ...extra }); }
+const lam = (o) => { const { metalness, roughness, envMapIntensity, ...r } = o; return r; };
+function M(color, rough = 0.8, extra = {}) { return GFX.quality === 'low' ? new THREE.MeshLambertMaterial({ color, ...lam(extra) }) : new THREE.MeshStandardMaterial({ color, roughness: rough, ...extra }); }
 
 function makeRoom(scene, opt) {
   const g = new THREE.Group(); scene.add(g);
@@ -65,28 +67,17 @@ function backdropTexture(opt) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
-function makeAudience(scene, rows, cols, z0, cams) {
-  const n = rows * cols;
-  const body = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.2, 0.45, 3, 8), M('#ffffff', 0.9), n);
-  const head = new THREE.InstancedMesh(new THREE.SphereGeometry(0.13, 10, 8), M('#ffffff', 0.7), n);
-  const camI = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.12, 0.14), M('#111', 0.4), n);
-  const shirts = ['#222', '#333', '#445', '#1f3f7a', '#5a5a5a', '#7a1a1a', '#ddd'], skins = ['#e6b98f', '#c68a5c', '#b07446', '#965e38', '#d9a274'];
-  const col = new THREE.Color(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1);
-  const pts = [];
-  let i = 0;
-  for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++, i++) {
-    const x = (k - (cols - 1) / 2) * 0.75 + rand(-0.1, 0.1), z = z0 + r * 0.95, y = r * 0.18;
-    q.setFromEuler(new THREE.Euler(0, Math.PI + rand(-0.2, 0.2), 0));
-    m4.compose(new THREE.Vector3(x, y + 0.5, z), q, s); body.setMatrixAt(i, m4);
-    m4.compose(new THREE.Vector3(x, y + 1.05, z), q, s); head.setMatrixAt(i, m4);
-    const hasCam = cams && Math.random() < 0.55;
-    m4.compose(new THREE.Vector3(x, y + (hasCam ? 1.05 : -5), z - 0.16), q, s); camI.setMatrixAt(i, m4);
-    body.setColorAt(i, col.set(pick(shirts))); head.setColorAt(i, col.set(pick(skins)));
-    if (hasCam) pts.push(new THREE.Vector3(x, y + 1.08, z - 0.26));
+function makeAudience(scene, rows, cols, z0, cams, owner) {
+  const people = [];
+  for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
+    const x = (k - (cols - 1) / 2) * 0.72 + rand(-0.08, 0.08), z = z0 + r * 0.9, y = r * 0.2;
+    if (Math.abs(x) < 1.0) continue; // lorong tengah untuk kamera
+    people.push({ x, y, z, rot: Math.PI + rand(-0.25, 0.25), phone: cams && Math.random() < 0.6, mode: Math.random() < 0.5 ? 2 : 0 });
   }
-  body.instanceColor.needsUpdate = true; head.instanceColor.needsUpdate = true;
-  scene.add(body, head, camI);
-  return pts;
+  const c = createCrowd(people, { shirts: ['#222', '#333', '#445', '#1f3f7a', '#5a5a5a', '#7a1a1a', '#ddd', '#2a4a3a'], lowPoly: GFX.quality === 'low' });
+  scene.add(c.group);
+  if (owner) owner.crowd = c;
+  return c.flashPts;
 }
 
 // lampu flash kamera wartawan
@@ -145,6 +136,7 @@ class Cutscene {
     this.script(dt);
     for (const a of this.actors) a.update(dt);
     if (this.flashes) this.flashes.update(dt);
+    if (this.crowd) this.crowd.update(dt, 0.45, Math.min(1, (this.flashes ? this.flashes.rate : 2) / 8));
     if (this.camTgt) {
       this.camPos.lerp(this.camTgt, Math.min(1, dt * this.camK));
       this.camLook.lerp(this.lookTgt, Math.min(1, dt * this.camK * 1.3));
@@ -188,7 +180,7 @@ export class PressConference extends Cutscene {
     this.oa = this.add(new Actor(teeApp(o, '#2a2a2a'), 'tee', 'sitTable')); this.oa.pos.set(1.3, 0, -1.85);
     this.mc = this.add(new Actor({ skin: '#c68a5c', hair: 'pendek', hairColor: '#111', beard: 'none', height: 170, weight: 72, jacket: '#151515' }, 'coach', 'sitTable')); this.mc.pos.set(0, 0, -1.85);
     this.mc.root.traverse(o => { }); // MC berjas
-    const pts = makeAudience(this.scene, 4, 9, 1.4, true);
+    const pts = makeAudience(this.scene, 4, 12, 2.3, true, this);
     this.flashes = new Flashes(this.scene, pts);
     audio.setCrowd(0.2, 0.02);
     game.ui.cinema(true);
@@ -244,9 +236,9 @@ export class PressConference extends Cutscene {
           this.pa.pos.set(-0.47, 0, -0.2); this.oa.pos.set(0.47, 0, -0.2);
           this.pa.yaw = Math.PI / 2; this.oa.yaw = -Math.PI / 2;
           this.pa.anim.snap('faceoff'); this.oa.anim.snap('faceoff');
-          this.cut(V(-0.15, 1.62, 1.75), V(0, 1.5, -0.2));
+          this.cut(V(-0.15, 1.62, 1.45), V(0, 1.5, -0.2));
         }
-        if (this.faceSet) this.shot(V(0.1, 1.6, 1.45), V(0, 1.52, -0.2), 0.5);
+        if (this.faceSet) this.shot(V(0.1, 1.6, 1.15), V(0, 1.52, -0.2), 0.5);
         else this.shot(V(0, 1.9, 3.4), V(0, 1.3, -1.6), 2);
         if (T > 1.8 && !this.faceCap) { this.faceCap = true; ui.caption('', 'FACE OFF!'); audio.impact(); }
         if (T > 5.2) this.done();
@@ -293,7 +285,7 @@ export class WeighIn extends Cutscene {
     this.pa = this.add(new Actor(p.app, 'weigh', 'stand', true)); this.pa.pos.set(-2.6, 0.5, -1.3); this.pa.yaw = Math.PI / 2;
     this.oa = this.add(new Actor(o.app, 'weigh', 'stand', true)); this.oa.pos.set(2.6, 0.5, -1.3); this.oa.yaw = -Math.PI / 2;
     this.off = this.add(new Actor({ skin: '#b07446', hair: 'cepak', hairColor: '#222', beard: 'none', height: 172, weight: 75 }, 'ref', 'handsHips')); this.off.pos.set(0.9, 0.5, -2.1); this.off.yaw = 0;
-    const pts = makeAudience(this.scene, 3, 11, 1.2, true);
+    const pts = makeAudience(this.scene, 3, 14, 2.9, true, this);
     this.flashes = new Flashes(this.scene, pts); this.flashes.rate = 3;
     audio.setCrowd(0.45, 0.2);
     game.ui.cinema(true);

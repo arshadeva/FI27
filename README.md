@@ -16,6 +16,9 @@ Game fighter 3D **offline** untuk Android (landscape 16:9). Dibuat dengan Three.
 - **Pelatih di sisi ring** memberi instruksi selama ronde; **statistik & log pertandingan sementara** (tombol statistik / jeda / panel sudut).
 - **Upacara juara**: wasit mengangkat tangan pemenang, juara mengangkat sabuk dengan konfeti (pertarungan gelar).
 - **Render HD 720p / 1080p** (Pengaturan > Resolusi Render), model karakter halus dengan pencahayaan lingkungan (PBR), semua ikon & bendera berupa **SVG**, tombol sentuh lebih besar & responsif (joystick mengambang, getar singkat).
+- **Penonton berbentuk manusia** (kaki, badan, kepala, rambut/topi, lengan) yang bersorak, tepuk tangan, dan **fans yang memotret pakai HP dengan flash**; animasinya dihitung di GPU jadi ringan.
+- **Layar penuh** (tidak ada bar hitam di HP layar lebar), **tombol KEMBALI** di layar, tombol tarung lebih berjarak.
+- Gerakan lebih halus: animasi sendi pakai pegas teredam + kurva spline, gerak petarung berakselerasi, kamera dihaluskan.
 - Kamera samping yang stabil (tidak bikin pusing), guncangan kamera bisa dimatikan, grafis Rendah/Sedang/Tinggi + penyesuaian performa otomatis.
 
 ## Kontrol

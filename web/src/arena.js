@@ -1,6 +1,8 @@
 // Arena / venue 3D: tarkam, GOR, pro, internasional, dunia, showbiz
 import * as THREE from 'three';
 import { GFX } from './fighter.js';
+import { createCrowd } from './crowd.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export function textTexture(lines, w = 512, h = 128, opt = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -23,10 +25,17 @@ export function textTexture(lines, w = 512, h = 128, opt = {}) {
 }
 
 function matTex(tex, opt = {}) {
-  return GFX.quality === 'low' ? new THREE.MeshLambertMaterial({ map: tex, ...opt }) : new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, ...opt });
+  return GFX.quality === 'low' ? new THREE.MeshLambertMaterial({ map: tex, ...lam(opt) }) : new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, ...opt });
 }
+const lam = (o) => { const { metalness, roughness, envMapIntensity, ...r } = o; return r; };
+const aMat = new Map();
 function M(color, rough = 0.8, extra = {}) {
-  return GFX.quality === 'low' ? new THREE.MeshLambertMaterial({ color, ...extra }) : new THREE.MeshStandardMaterial({ color, roughness: rough, ...extra });
+  const key = color + '|' + rough + '|' + JSON.stringify(extra);
+  if (aMat.has(key)) return aMat.get(key);
+  const m = mk(color, rough, extra); aMat.set(key, m); return m;
+}
+function mk(color, rough, extra) {
+  return GFX.quality === 'low' ? new THREE.MeshLambertMaterial({ color, ...lam(extra) }) : new THREE.MeshStandardMaterial({ color, roughness: rough, ...extra });
 }
 const basic = (color, extra = {}) => new THREE.MeshBasicMaterial({ color, ...extra });
 
@@ -39,8 +48,38 @@ const VENUES = {
   showbiz: { bg: '#07020e', fog: [14, 50], mat: '#1a0628', apron: '#14041f', rope: '#ff3fd0', post: '#7a2ad1', corner: ['#ff2d55', '#00d4ff'], elev: 1.1, crowd: 560, ambient: 0.3, sun: '#f0d8ff', sunI: 2.8, title: ['NYALI COMBAT', 'SHOWBIZ FIGHT'], beams: 8, screen: true, neon: true },
 };
 
+// gabungkan mesh statis yang memakai material sama => draw call lebih sedikit
+function mergeTree(root) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const by = new Map();
+  root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || o.children.length || Array.isArray(o.material) || o.userData.a !== undefined) return;
+    const k = o.material.uuid; if (!by.has(k)) by.set(k, []); by.get(k).push(o);
+  });
+  const mtx = new THREE.Matrix4();
+  for (const list of by.values()) {
+    if (list.length < 2) continue;
+    try {
+      const geos = list.map(m => {
+        let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a);
+        if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+        g.applyMatrix4(mtx.multiplyMatrices(inv, m.matrixWorld));
+        return g;
+      });
+      const merged = mergeGeometries(geos); if (!merged) continue;
+      const mm = new THREE.Mesh(merged, list[0].material);
+      mm.castShadow = list.some(m => m.castShadow); mm.receiveShadow = list.some(m => m.receiveShadow);
+      list.forEach(m => m.parent.remove(m));
+      root.add(mm);
+    } catch (e) { /* lewati */ }
+  }
+}
+
 export function buildArena(type = 'pro', o = {}) {
-  const V = VENUES[type] || VENUES.pro;
+  aMat.clear();
+  const V = { ...(VENUES[type] || VENUES.pro), key: VENUES[type] ? type : 'pro' };
   const group = new THREE.Group();
   const R = 3.7;                 // setengah ukuran area dalam tali
   const E = V.elev;
@@ -54,8 +93,8 @@ export function buildArena(type = 'pro', o = {}) {
   sun.target.position.set(0, 0, 0);
   if (GFX.shadows) {
     sun.castShadow = true;
-    sun.shadow.mapSize.set(GFX.quality === 'high' ? 2048 : 1024, GFX.quality === 'high' ? 2048 : 1024);
-    const sc = sun.shadow.camera; sc.left = -6; sc.right = 6; sc.top = 6; sc.bottom = -6; sc.near = 2; sc.far = 25;
+    sun.shadow.mapSize.set(1024, 1024);
+    const sc = sun.shadow.camera; sc.left = -4.8; sc.right = 4.8; sc.top = 4.8; sc.bottom = -4.8; sc.near = 2; sc.far = 25;
     sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.02;
   }
   group.add(sun, sun.target);
@@ -107,13 +146,15 @@ export function buildArena(type = 'pro', o = {}) {
   const floorY = -E - 0.12;
   const env = buildEnvironment(type, V, floorY, R, updaters);
   group.add(env);
+  mergeTree(ring); mergeTree(env);
 
   // ----- penonton
   const crowd = buildCrowd(V, floorY, R, o.crowdScale ?? 1);
   if (crowd) { group.add(crowd.group); updaters.push(crowd.update); }
+  const crowdObj = crowd && crowd.crowd;
 
   return {
-    group, R, P, floorY, bg: new THREE.Color(V.bg), fog: V.fog, venue: V, type,
+    crowd: crowdObj, group, R, P, floorY, bg: new THREE.Color(V.bg), fog: V.fog, venue: V, type,
     update(dt, excite = 0.3) { for (const u of updaters) u(dt, excite); },
     dispose() {
       group.traverse(o => { if (o.geometry) o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []); ms.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); });
@@ -348,67 +389,46 @@ function inAisle(x, z, R) {
 }
 
 function buildCrowd(V, fy, R, scale) {
-  let n = Math.round(V.crowd * scale * (GFX.quality === 'low' ? 0.5 : GFX.quality === 'medium' ? 0.75 : 1));
+  // jumlah dibatasi agar ringan; animasi di GPU
+  const cap = { tarkam: 120, gor: 220, pro: 340, intl: 400, world: 460, showbiz: 360 };
+  const base = Math.min(V.crowd, cap[V.key] || 300);
+  const n = Math.round(base * scale * (GFX.quality === 'low' ? 0.5 : GFX.quality === 'medium' ? 0.72 : 1));
   if (n <= 0) return null;
-  const group = new THREE.Group();
-  const bodyGeo = new THREE.CapsuleGeometry(0.22, 0.5, 2, 6);
-  const headGeo = new THREE.SphereGeometry(0.15, 8, 6);
-  const armGeo = new THREE.CapsuleGeometry(0.06, 0.45, 2, 5);
-  const bodyM = M('#ffffff', 0.9), headM = M('#ffffff', 0.8), armM = M('#ffffff', 0.8);
-  const bodies = new THREE.InstancedMesh(bodyGeo, bodyM, n);
-  const heads = new THREE.InstancedMesh(headGeo, headM, n);
-  const arms = new THREE.InstancedMesh(armGeo, armM, n * 2);
-  const people = [];
-  const shirts = V.neon ? ['#2a1040', '#401060', '#101030', '#ff3fd0', '#111', '#222', '#00a0c0'] : ['#c8102e', '#f4f4f4', '#222', '#1f4fd1', '#ffcc00', '#2e7d32', '#555', '#8a5a2a', '#e86a1a', '#333a55'];
-  const skins = ['#e6b98f', '#c68a5c', '#b07446', '#965e38', '#d9a274', '#7a4a2a'];
-  const col = new THREE.Color();
-  for (let i = 0; i < n; i++) {
-    let x, y, z, tries = 0;
-    do {
-      if (V.standing) {
-        const a = Math.random() * Math.PI * 2, d = R + 2.4 + Math.pow(Math.random(), 0.7) * 5;
-        x = Math.cos(a) * d; z = Math.sin(a) * d; y = fy;
-        if (Math.abs(x) < R + 2 && Math.abs(z) < R + 2) { x *= 1.4; z *= 1.4; }
-      } else {
-        // tribun bertingkat
-        const side = i % 4, row = Math.floor(Math.random() * 9), along = (Math.random() * 2 - 1);
-        const d = R + 4.2 + row * 1.15, span = d + 2;
-        y = fy + row * 0.55 + 0.1;
-        if (side === 0) { x = along * span; z = -d; } else if (side === 1) { x = along * span; z = d; } else if (side === 2) { x = -d; z = along * span; } else { x = d; z = along * span; }
-      }
-      tries++;
-    } while (tries < 20 && inAisle(x, z, R));
-    const p = { x, y, z, ph: Math.random() * 10, sp: 3 + Math.random() * 4, amp: 0.03 + Math.random() * 0.06, fan: Math.random() < 0.35, rot: Math.atan2(-x, -z), h: 0.9 + Math.random() * 0.2 };
-    people.push(p);
-    bodies.setColorAt(i, col.set(shirts[i % shirts.length]));
-    heads.setColorAt(i, col.set(skins[i % skins.length]));
-    arms.setColorAt(i * 2, col.set(skins[i % skins.length])); arms.setColorAt(i * 2 + 1, col.set(skins[i % skins.length]));
-  }
-  bodies.instanceColor.needsUpdate = true; heads.instanceColor.needsUpdate = true; arms.instanceColor.needsUpdate = true;
-  group.add(bodies, heads, arms);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3(), e = new THREE.Euler();
-  let t = 0, accum = 0;
-  const update = (dt, ex) => {
-    t += dt; accum += dt;
-    if (accum < 1 / 30) return; accum = 0;
-    for (let i = 0; i < n; i++) {
-      const p = people[i];
-      const jump = Math.max(0, Math.sin(t * p.sp + p.ph)) * p.amp * (0.4 + ex * 3);
-      q.setFromEuler(e.set(0, p.rot, 0));
-      pos.set(p.x, p.y + 0.55 * p.h + jump, p.z); s.set(1, p.h, 1); m4.compose(pos, q, s); bodies.setMatrixAt(i, m4);
-      pos.set(p.x, p.y + 1.17 * p.h + jump, p.z); s.set(1, 1, 1); m4.compose(pos, q, s); heads.setMatrixAt(i, m4);
-      const up = p.fan && ex > 0.35;
-      for (let k = 0; k < 2; k++) {
-        const sd = k ? 1 : -1;
-        const wave = up ? Math.sin(t * 6 + p.ph + k) * 0.3 : 0;
-        e.set(0, p.rot, up ? sd * (2.8 + wave) : sd * 0.15, 'YXZ'); q.setFromEuler(e);
-        const ox = Math.cos(p.rot) * 0.27 * sd, oz = -Math.sin(p.rot) * 0.27 * sd;
-        pos.set(p.x + ox, p.y + (up ? 1.2 : 0.62) * p.h + jump, p.z + oz);
-        m4.compose(pos, q, s); arms.setMatrixAt(i * 2 + k, m4);
+  const seats = [];
+  const jit = () => (Math.random() - 0.5) * 0.12;
+  if (V.standing) {
+    for (let ring = 0; ring < 7; ring++) {
+      const d = R + 2.3 + ring * 0.7;
+      const per = Math.floor(d * 8 / 0.62);
+      for (let k = 0; k < per; k++) {
+        const t = k / per; let x, z;
+        const L = d * 8, u = t * L;
+        if (u < 2 * d) { x = -d + u; z = -d; } else if (u < 4 * d) { x = d; z = -d + (u - 2 * d); } else if (u < 6 * d) { x = d - (u - 4 * d); z = d; } else { x = -d; z = d - (u - 6 * d); }
+        x += jit() * 2; z += jit() * 2;
+        if (!inAisle(x, z, R)) seats.push({ x, y: fy, z, row: ring });
       }
     }
-    bodies.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true; arms.instanceMatrix.needsUpdate = true;
-  };
-  update(1, 0.2);
-  return { group, update };
+  } else {
+    for (let row = 0; row < 9; row++) {
+      const d = R + 4.2 + row * 1.15, span = d + 1.6;
+      for (let side = 0; side < 4; side++) {
+        for (let a = -span; a <= span; a += 0.66) {
+          let x, z;
+          if (side === 0) { x = a; z = -d; } else if (side === 1) { x = a; z = d; } else if (side === 2) { x = -d; z = a; } else { x = d; z = a; }
+          if (Math.abs(a) > d - 0.3 && side > 1) continue; // sudut tidak dobel
+          x += jit(); z += jit();
+          if (!inAisle(x, z, R)) seats.push({ x, y: fy + row * 0.55 + 0.1, z, row });
+        }
+      }
+    }
+  }
+  // utamakan baris depan
+  seats.sort((a, b) => (a.row + Math.random() * 3) - (b.row + Math.random() * 3));
+  const people = seats.slice(0, n).map(st => {
+    const nearAisle = (st.z > 0 && Math.abs(st.x - AISLE_X) < 3) || (st.z < 0 && Math.abs(st.x + AISLE_X) < 3);
+    return { x: st.x, y: st.y, z: st.z, rot: Math.atan2(-st.x, -st.z) + (Math.random() - 0.5) * 0.3, phone: Math.random() < (nearAisle ? 0.45 : 0.16) };
+  });
+  const shirts = V.neon ? ['#2a1040', '#401060', '#101030', '#ff3fd0', '#111', '#222', '#00a0c0', '#f4f4f4'] : undefined;
+  const c = createCrowd(people, { shirts, lowPoly: GFX.quality !== 'high' });
+  return { group: c.group, update: (dt, ex) => c.update(dt, ex), crowd: c };
 }
