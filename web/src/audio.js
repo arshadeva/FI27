@@ -241,6 +241,40 @@ export class AudioEngine {
     o.start(t); lfo.start(t); n.start(t); o.stop(t + dur); lfo.stop(t + dur); n.stop(t + dur);
   }
 
+  // kayu tanda 10 detik terakhir
+  clapper(times = 3) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    for (let k = 0; k < times; k++) {
+      const t = ctx.currentTime + k * 0.16;
+      const n = ctx.createBufferSource(); n.buffer = this.white;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1900; bp.Q.value = 4;
+      const g = ctx.createGain(); this._env(g, t, 0.001, 0.9, 0.05);
+      n.connect(bp); bp.connect(g); g.connect(this.sfxBus); n.start(t, Math.random()); n.stop(t + 0.08);
+    }
+  }
+  // jepretan kamera wartawan
+  shutter() {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    [0, 0.045].forEach((d, i) => {
+      const n = ctx.createBufferSource(); n.buffer = this.white;
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
+      const g = ctx.createGain(); this._env(g, t + d, 0.001, i ? 0.12 : 0.2, 0.03);
+      n.connect(hp); hp.connect(g); g.connect(this.sfxBus); n.start(t + d, Math.random()); n.stop(t + d + 0.05);
+    });
+  }
+  // dentuman whoosh sinematik
+  impact() {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const o = ctx.createOscillator(); o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.8);
+    const g = ctx.createGain(); this._env(g, t, 0.01, 0.9, 0.9); o.connect(g); g.connect(this.sfxBus); o.start(t); o.stop(t + 1);
+    const n = ctx.createBufferSource(); n.buffer = this.noise;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(3000, t); lp.frequency.exponentialRampToValueAtTime(200, t + 0.8);
+    const g2 = ctx.createGain(); this._env(g2, t, 0.01, 0.5, 0.8); n.connect(lp); lp.connect(g2); g2.connect(this.sfxBus); n.start(t); n.stop(t + 1);
+  }
+
   click() {
     if (!this.ctx) return;
     const ctx = this.ctx, t = ctx.currentTime;
@@ -291,7 +325,7 @@ export class AudioEngine {
     this.stopMusic();
     this.musicOn = true; this.musicStyle = style;
     this.step = 0; this.nextNote = this.ctx.currentTime + 0.1;
-    this.bpm = style === 'showbiz' ? 118 : 96;
+    this.bpm = style === 'showbiz' ? 118 : style === 'walkout' ? 128 : style === 'calm' ? 84 : 96;
     this.musicTimer = setInterval(() => this._schedule(), 50);
   }
   stopMusic() {
@@ -314,7 +348,7 @@ export class AudioEngine {
     const root = roots[bar];
     const hz = n => 440 * Math.pow(2, (n - 69) / 12);
     // kick
-    if (st % 4 === 0 || (this.musicStyle === 'showbiz' && st === 14)) {
+    if (st % 4 === 0 || ((this.musicStyle === 'showbiz' || this.musicStyle === 'walkout') && (st === 14 || st === 10))) {
       const o = ctx.createOscillator(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.15);
       const g = ctx.createGain(); this._env(g, t, 0.002, 0.9, 0.25); o.connect(g); g.connect(bus); o.start(t); o.stop(t + 0.3);
     }

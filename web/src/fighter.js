@@ -1,137 +1,184 @@
-// Model 3D petarung prosedural + sistem animasi pose
+// Model 3D manusia prosedural (HD) + sistem animasi pose untuk FI27
 import * as THREE from 'three';
 
-export const GFX = { quality: 'high', shadows: true };
+export const GFX = { quality: 'high', shadows: true, seg: 18 };
 
 const matCache = new Map();
-function mat(color, rough = 0.7, metal = 0, emissive) {
-  const key = `${color}|${rough}|${metal}|${emissive || ''}|${GFX.quality}`;
+export function mat(color, rough = 0.7, metal = 0, extra) {
+  const key = `${color}|${rough}|${metal}|${extra ? JSON.stringify(extra) : ''}|${GFX.quality}`;
   if (matCache.has(key)) return matCache.get(key);
   let m;
-  if (GFX.quality === 'low') m = new THREE.MeshLambertMaterial({ color, emissive: emissive || 0x000000 });
-  else m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive: emissive || 0x000000 });
+  if (GFX.quality === 'low') m = new THREE.MeshLambertMaterial({ color, ...(extra && extra.emissive ? { emissive: extra.emissive } : {}) });
+  else m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 0.55, ...(extra || {}) });
   matCache.set(key, m);
   return m;
 }
-export function clearMatCache() { matCache.clear(); }
+export function clearMatCache() { matCache.clear(); geoCache.clear(); }
 
 const geoCache = new Map();
-function capsule(r, len) {
-  const k = `c${r.toFixed(3)}_${len.toFixed(3)}`;
-  if (!geoCache.has(k)) geoCache.set(k, new THREE.CapsuleGeometry(r, len, 4, 10));
-  return geoCache.get(k);
+const cached = (k, fn) => { if (!geoCache.has(k)) geoCache.set(k, fn()); return geoCache.get(k); };
+const S = () => GFX.quality === 'low' ? 10 : GFX.quality === 'medium' ? 14 : 20;
+
+function sphere(r, ts = 0, tl = Math.PI) {
+  const s = S();
+  return cached(`s${r}_${ts}_${tl}_${s}`, () => new THREE.SphereGeometry(r, s, Math.round(s * 0.75), 0, Math.PI * 2, ts, tl));
 }
-function sphere(r, ws = 16, hs = 12, ts = 0, tl = Math.PI) {
-  const k = `s${r}_${ws}_${hs}_${ts}_${tl}`;
-  if (!geoCache.has(k)) geoCache.set(k, new THREE.SphereGeometry(r, ws, hs, 0, Math.PI * 2, ts, tl));
-  return geoCache.get(k);
+function box(x, y, z) { return cached(`b${x}_${y}_${z}`, () => new THREE.BoxGeometry(x, y, z)); }
+function cyl(rt, rb, h, open = false) { const s = S(); return cached(`c${rt}_${rb}_${h}_${open}_${s}`, () => new THREE.CylinderGeometry(rt, rb, h, s, 1, open)); }
+function capsule(r, len) { const s = S(); return cached(`k${r}_${len}_${s}`, () => new THREE.CapsuleGeometry(r, len, 5, s)); }
+
+// tungkai halus: profil [[radius, y]] dari atas (y=0) ke bawah (negatif), ujung membulat
+function limb(prof) {
+  const s = S();
+  return cached('L' + JSON.stringify(prof) + s, () => {
+    const top = prof[0], bot = prof[prof.length - 1];
+    const pts = [];
+    pts.push([0, bot[1] - bot[0] * 0.95], [bot[0] * 0.62, bot[1] - bot[0] * 0.78], [bot[0] * 0.92, bot[1] - bot[0] * 0.35]);
+    for (let i = prof.length - 1; i >= 0; i--) pts.push(prof[i]);
+    pts.push([top[0] * 0.92, top[1] + top[0] * 0.35], [top[0] * 0.62, top[1] + top[0] * 0.78], [0, top[1] + top[0] * 0.95]);
+    return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(Math.max(0.0005, r), y)), s);
+  });
 }
-function box(x, y, z) {
-  const k = `b${x}_${y}_${z}`;
-  if (!geoCache.has(k)) geoCache.set(k, new THREE.BoxGeometry(x, y, z));
-  return geoCache.get(k);
+// badan (lathe tertutup)
+function lathe(prof) {
+  const s = S();
+  return cached('T' + JSON.stringify(prof) + s, () => new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(Math.max(0.0005, r), y)), s));
 }
 
-function mesh(geo, material, x = 0, y = 0, z = 0) {
+function mesh(geo, material, x = 0, y = 0, z = 0, sx, sy, sz) {
   const m = new THREE.Mesh(geo, material);
   m.position.set(x, y, z);
+  if (sx !== undefined) m.scale.set(sx, sy ?? sx, sz ?? sx);
   m.castShadow = GFX.shadows;
   return m;
 }
+export function shade(hex, f) { const c = new THREE.Color(hex); c.multiplyScalar(f); return '#' + c.getHexString(); }
 
-function shade(hex, f) {
-  const c = new THREE.Color(hex); c.multiplyScalar(f); return '#' + c.getHexString();
-}
-
-// app: {skin, hair, hairColor, beard, height, weight, shorts, gloves}
+/*
+ * app: {skin, hair, hairColor, beard, height, weight, shorts, gloves}
+ * opts.outfit: 'fight' | 'weigh' | 'tee' | 'coach' | 'ref'
+ */
 export function buildFighter(app, opts = {}) {
-  const ref = opts.referee;
-  const w = THREE.MathUtils.clamp(1 + ((app.weight || 75) - 75) / 110, 0.82, 1.28);
-  const skin = mat(app.skin, 0.62);
-  const shortsM = mat(ref ? '#1a1a1a' : app.shorts, 0.8);
-  const shirtM = mat('#f4f4f4', 0.85);
-  const gloveM = mat(app.gloves || '#c8102e', 0.32, 0.05);
-  const hairM = mat(app.hairColor || '#111', 0.9);
-  const darkM = mat('#151515', 0.6);
+  const outfit = opts.outfit || (opts.referee ? 'ref' : 'fight');
+  const w = THREE.MathUtils.clamp(1 + ((app.weight || 75) - 75) / 110, 0.82, 1.3);
+  const sw = Math.sqrt(w);
+  const skinHex = app.skin || '#c68a5c';
+  const skin = mat(skinHex, 0.5, 0, { envMapIntensity: 0.4 });
+  const skinDark = mat(shade(skinHex, 0.85), 0.55);
+  const kit = app.shorts || '#c8102e';
+  const shortsM = mat(kit, 0.55, 0.05);
   const whiteM = mat('#f2f2f2', 0.6);
-  const shoeM = mat(opts.barefoot ? app.skin : (ref ? '#111' : shade(app.shorts, 0.5)), 0.6);
+  const darkM = mat('#141414', 0.5);
+  const hairM = mat(app.hairColor || '#111', 0.85);
+  const gloveM = mat(app.gloves || '#c8102e', 0.28, 0.08, { envMapIntensity: 0.9 });
+  const shirtCol = outfit === 'ref' ? '#f4f4f4' : outfit === 'coach' ? (app.jacket || '#1b2440') : (app.shirt || shade(kit, 0.35));
+  const shirtM = mat(shirtCol, 0.85);
+  const pantsM = mat(outfit === 'coach' ? (app.jacket ? shade(app.jacket, 0.6) : '#101522') : '#1a1a1a', 0.8);
+  const clothedTorso = outfit === 'tee' || outfit === 'coach' || outfit === 'ref';
+  const longPants = clothedTorso;
+  const gloves = outfit === 'fight';
+  const shoes = clothedTorso || (outfit === 'fight' && !opts.barefoot);
+  const shoeM = mat(clothedTorso ? (outfit === 'tee' ? '#f0f0f0' : '#151515') : shade(kit, 0.45), 0.5);
 
   const J = {};
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body); J.body = body;
   const hips = new THREE.Group(); hips.position.y = 1.0; body.add(hips); J.hips = hips;
 
-  // celana
-  const pelvis = mesh(new THREE.CylinderGeometry(0.165 * w, 0.15 * w, 0.24, 14), shortsM, 0, -0.03, 0);
-  pelvis.scale.z = 0.78; hips.add(pelvis);
-  if (!ref) {
-    const band = mesh(new THREE.CylinderGeometry(0.168 * w, 0.168 * w, 0.05, 14), whiteM, 0, 0.08, 0);
-    band.scale.z = 0.8; hips.add(band);
-  }
-  const spine = new THREE.Group(); spine.position.y = 0.08; hips.add(spine); J.spine = spine;
-  const torsoM = ref ? shirtM : skin;
-  const abd = mesh(capsule(0.13 * w, 0.14), torsoM, 0, 0.1, 0); abd.scale.set(1.12, 1, 0.78); spine.add(abd);
-  const chest = new THREE.Group(); chest.position.y = 0.22; spine.add(chest); J.chest = chest;
-  const chestMesh = mesh(capsule(0.15, 0.16), torsoM, 0, 0.11, 0);
-  chestMesh.scale.set(1.35 * w, 1, 0.78 * Math.sqrt(w)); chest.add(chestMesh);
-  if (!ref) {
-    // otot dada
-    for (const s of [-1, 1]) {
-      const pec = mesh(sphere(0.085, 12, 8), skin, s * 0.075 * w, 0.14, 0.05 * Math.sqrt(w));
-      pec.scale.set(1.15, 0.7, 0.5); chest.add(pec);
-    }
+  // ===== panggul / celana
+  if (longPants) {
+    hips.add(mesh(lathe([[0, -0.12], [0.14, -0.11], [0.165, -0.04], [0.16, 0.06], [0.15, 0.12], [0, 0.13]]), pantsM, 0, 0, 0, 1.0 * w, 1, 0.78 * w));
+    if (outfit !== 'coach') hips.add(mesh(cyl(0.153 * w, 0.153 * w, 0.035), darkM, 0, 0.1, 0, 1, 1, 0.8));
   } else {
-    const tie = mesh(box(0.08, 0.035, 0.02), darkM, 0, 0.29, 0.12); chest.add(tie);
-    // garis hitam baju wasit
-    for (const s of [-1, 1]) chest.add(mesh(box(0.02, 0.3, 0.01), darkM, s * 0.06, 0.1, 0.125));
-  }
-  const neck = new THREE.Group(); neck.position.y = 0.3; chest.add(neck); J.neck = neck;
-  neck.add(mesh(new THREE.CylinderGeometry(0.055 * Math.sqrt(w), 0.065 * Math.sqrt(w), 0.12, 10), skin, 0, 0.03, 0));
-  const head = new THREE.Group(); head.position.y = 0.08; neck.add(head); J.head = head;
-  const skull = mesh(sphere(0.115, 20, 16), skin, 0, 0.1, 0); skull.scale.set(0.9, 1.08, 1); head.add(skull);
-  const jaw = mesh(sphere(0.09, 14, 10), skin, 0, 0.05, 0.02); jaw.scale.set(0.95, 0.8, 1); head.add(jaw);
-  // wajah
-  for (const s of [-1, 1]) {
-    head.add(mesh(sphere(0.016, 8, 6), whiteM, s * 0.04, 0.115, 0.093));
-    head.add(mesh(sphere(0.009, 8, 6), darkM, s * 0.04, 0.115, 0.106));
-    const brow = mesh(box(0.04, 0.009, 0.012), hairM, s * 0.042, 0.142, 0.103); brow.rotation.z = -s * 0.12; head.add(brow);
-    const ear = mesh(sphere(0.026, 8, 6), skin, s * 0.104, 0.1, 0.0); ear.scale.set(0.5, 1, 0.8); head.add(ear);
-  }
-  const nose = mesh(box(0.024, 0.045, 0.03), mat(shade(app.skin, 0.92), 0.6), 0, 0.088, 0.113); nose.rotation.x = -0.25; head.add(nose);
-  head.add(mesh(box(0.042, 0.007, 0.012), mat('#6b2b2b', 0.6), 0, 0.045, 0.1));
-  addHair(head, app.hair, hairM);
-  addBeard(head, app.beard, hairM);
-  if (ref) { const cap = mesh(sphere(0.12, 14, 8, 0, 1.2), darkM, 0, 0.115, -0.005); head.add(cap); }
-
-  // lengan
-  for (const s of [1, -1]) {
-    const side = s > 0 ? 'l' : 'r';
-    const sh = new THREE.Group(); sh.position.set(s * 0.2 * w, 0.24, 0); chest.add(sh); J[side + 'Sh'] = sh;
-    const delt = mesh(sphere(0.07 * w, 12, 10), ref ? shirtM : skin, 0, -0.02, 0); sh.add(delt);
-    const ua = mesh(capsule(0.055 * w, 0.19), ref ? shirtM : skin, 0, -0.14, 0); sh.add(ua);
-    const el = new THREE.Group(); el.position.y = -0.29; sh.add(el); J[side + 'El'] = el;
-    el.add(mesh(capsule(0.047 * w, 0.17), skin, 0, -0.12, 0));
-    const hand = new THREE.Group(); hand.position.y = -0.27; el.add(hand); J[side + 'Hand'] = hand;
-    if (ref) hand.add(mesh(sphere(0.045, 10, 8), skin, 0, 0, 0));
-    else {
-      const g = mesh(sphere(0.078, 14, 12), gloveM, 0, -0.01, 0.01); g.scale.set(0.95, 1.2, 1.12); hand.add(g);
-      const cuff = mesh(new THREE.CylinderGeometry(0.058, 0.06, 0.07, 10), whiteM, 0, 0.07, 0); hand.add(cuff);
+    const tr = mesh(lathe([[0, -0.16], [0.15, -0.155], [0.18, -0.1], [0.172, 0.0], [0.158, 0.09], [0.15, 0.13], [0, 0.14]]), shortsM, 0, 0, 0, 1.0 * w, 1, 0.8 * w);
+    hips.add(tr);
+    const band = mesh(cyl(0.157, 0.16, 0.06), whiteM, 0, 0.1, 0, w, 1, 0.82 * w); hips.add(band);
+    if (outfit === 'fight') {
+      for (const sd of [-1, 1]) hips.add(mesh(box(0.012, 0.2, 0.05), whiteM, sd * 0.175 * w, -0.04, 0));
     }
   }
-  // kaki
-  for (const s of [1, -1]) {
-    const side = s > 0 ? 'l' : 'r';
-    const hp = new THREE.Group(); hp.position.set(s * 0.095 * w, -0.06, 0); hips.add(hp); J[side + 'Hip'] = hp;
-    const legM = ref ? shortsM : shortsM;
-    // paha atas tertutup celana
-    const shortLeg = mesh(new THREE.CylinderGeometry(0.095 * w, 0.085 * w, ref ? 0.44 : 0.2, 12), legM, 0, ref ? -0.2 : -0.08, 0);
-    hp.add(shortLeg);
-    if (!ref) hp.add(mesh(capsule(0.072 * w, 0.26), skin, 0, -0.24, 0));
+
+  // ===== perut
+  const spine = new THREE.Group(); spine.position.y = 0.08; hips.add(spine); J.spine = spine;
+  const torsoM = clothedTorso ? shirtM : skin;
+  spine.add(mesh(lathe([[0, -0.03], [0.13, -0.02], [0.135, 0.08], [0.14, 0.18], [0.145, 0.26], [0, 0.27]]), torsoM, 0, 0, 0, 1.12 * w, 1, 0.74 * sw));
+  if (!clothedTorso && GFX.quality !== 'low') {
+    // otot perut (six pack halus)
+    for (let r = 0; r < 3; r++) for (const sd of [-1, 1]) {
+      spine.add(mesh(sphere(0.032), skin, sd * 0.034 * w, 0.04 + r * 0.06, 0.09 * sw, 1.0, 0.8, 0.32));
+    }
+  }
+  // ===== dada
+  const chest = new THREE.Group(); chest.position.y = 0.22; spine.add(chest); J.chest = chest;
+  chest.add(mesh(lathe([[0, -0.02], [0.145, -0.01], [0.165, 0.09], [0.168, 0.17], [0.15, 0.26], [0.1, 0.31], [0, 0.33]]), torsoM, 0, 0, 0, 1.27 * w, 1, 0.74 * sw));
+  if (!clothedTorso) {
+    for (const sd of [-1, 1]) chest.add(mesh(sphere(0.085), skin, sd * 0.072 * w, 0.155, 0.075 * sw, 1.25 * w, 0.72, 0.45));
+  } else if (outfit === 'ref') {
+    chest.add(mesh(box(0.09, 0.035, 0.02), darkM, 0, 0.29, 0.1));
+    for (const sd of [-1, 1]) chest.add(mesh(box(0.025, 0.34, 0.01), darkM, sd * 0.065, 0.12, 0.118 * sw));
+  } else if (outfit === 'coach') {
+    chest.add(mesh(box(0.012, 0.3, 0.01), whiteM, 0, 0.12, 0.122 * sw));
+    chest.add(mesh(box(0.3 * w, 0.06, 0.06), whiteM, -0.07, 0.26, 0.0)).rotation.z = 0.5; // handuk
+  } else if (outfit === 'tee') {
+    chest.add(mesh(box(0.12, 0.06, 0.01), mat(app.shorts || '#c8102e', 0.6), 0, 0.17, 0.123 * sw)); // logo kaos
+  }
+  // trapezius
+  chest.add(mesh(sphere(0.07), clothedTorso ? shirtM : skin, 0, 0.27, -0.02, 1.9 * w, 0.55, 0.8));
+
+  // ===== leher & kepala
+  const neck = new THREE.Group(); neck.position.y = 0.3; chest.add(neck); J.neck = neck;
+  neck.add(mesh(cyl(0.056 * sw, 0.068 * sw, 0.13), skin, 0, 0.03, 0));
+  const head = new THREE.Group(); head.position.y = 0.08; neck.add(head); J.head = head;
+  buildHead(head, app, skin, skinDark, hairM, darkM, outfit);
+
+  // ===== lengan
+  for (const sd of [1, -1]) {
+    const side = sd > 0 ? 'l' : 'r';
+    const sh = new THREE.Group(); sh.position.set(sd * 0.2 * w, 0.24, 0); chest.add(sh); J[side + 'Sh'] = sh;
+    const sleeve = outfit === 'tee' || outfit === 'ref' || outfit === 'coach';
+    const upM = sleeve ? shirtM : skin;
+    sh.add(mesh(sphere(0.07 * w), upM, sd * 0.005, -0.015, 0, 1.08, 1.12, 1.02));
+    sh.add(mesh(limb([[0.058 * w, -0.02], [0.064 * w, -0.1], [0.055 * w, -0.2], [0.046 * w, -0.27]]), upM));
+    if (!sleeve) sh.add(mesh(sphere(0.04 * w), skin, 0, -0.13, 0.03, 1, 1.4, 0.9)); // bisep
+    const el = new THREE.Group(); el.position.y = -0.29; sh.add(el); J[side + 'El'] = el;
+    const foreM = outfit === 'coach' ? shirtM : skin;
+    el.add(mesh(sphere(0.047 * w), foreM, 0, 0, 0));
+    el.add(mesh(limb([[0.05 * w, -0.01], [0.053 * w, -0.07], [0.044 * w, -0.16], [0.036 * w, -0.23]]), foreM));
+    const hand = new THREE.Group(); hand.position.y = -0.27; el.add(hand); J[side + 'Hand'] = hand;
+    if (gloves) {
+      const g = mesh(sphere(0.078), gloveM, 0, -0.012, 0.012, 0.98, 1.18, 1.14); hand.add(g);
+      const th = mesh(capsule(0.024, 0.05), gloveM, -sd * 0.055, 0.0, 0.045); th.rotation.set(0.4, 0, sd * 0.5); hand.add(th);
+      hand.add(mesh(cyl(0.056, 0.06, 0.09), gloveM, 0, 0.075, 0));
+      hand.add(mesh(cyl(0.061, 0.061, 0.018), whiteM, 0, 0.095, 0));
+    } else {
+      const f = mesh(sphere(0.042), skin, 0, -0.01, 0.005, 0.85, 1.15, 1.0); hand.add(f);
+      const th = mesh(capsule(0.014, 0.03), skin, -sd * 0.03, 0.0, 0.025); th.rotation.z = sd * 0.5; hand.add(th);
+    }
+  }
+
+  // ===== kaki
+  for (const sd of [1, -1]) {
+    const side = sd > 0 ? 'l' : 'r';
+    const hp = new THREE.Group(); hp.position.set(sd * 0.095 * w, -0.06, 0); hips.add(hp); J[side + 'Hip'] = hp;
+    if (longPants) {
+      hp.add(mesh(limb([[0.1 * w, -0.0], [0.095 * w, -0.15], [0.075 * w, -0.42]]), pantsM));
+    } else {
+      hp.add(mesh(limb([[0.088 * w, -0.02], [0.092 * w, -0.12], [0.08 * w, -0.28], [0.06 * w, -0.42]]), skin));
+      hp.add(mesh(cyl(0.104 * w, 0.098 * w, 0.2), shortsM, 0, -0.08, 0));
+    }
     const kn = new THREE.Group(); kn.position.y = -0.44; hp.add(kn); J[side + 'Kn'] = kn;
-    kn.add(mesh(capsule(0.058 * w, 0.3), ref ? shortsM : skin, 0, -0.2, 0));
+    kn.add(mesh(sphere(0.06 * w), longPants ? pantsM : skin, 0, 0.0, 0.01));
+    if (longPants) kn.add(mesh(limb([[0.07 * w, -0.01], [0.068 * w, -0.15], [0.055 * w, -0.4]]), pantsM));
+    else kn.add(mesh(limb([[0.058 * w, -0.01], [0.064 * w, -0.11], [0.05 * w, -0.25], [0.037 * w, -0.4]]), skin));
     const an = new THREE.Group(); an.position.y = -0.44; kn.add(an); J[side + 'An'] = an;
-    an.add(mesh(box(0.085, 0.06, 0.2), shoeM, 0, -0.02, 0.045));
-    if (!opts.barefoot && !ref) an.add(mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.12, 10), shoeM, 0, 0.04, 0));
+    const fM = shoes ? shoeM : skin;
+    const ft = mesh(capsule(0.042, 0.13), fM, 0, -0.03, 0.05, 1.2, 1, 1); ft.rotation.x = Math.PI / 2; ft.scale.set(1.15, 1, 0.75); an.add(ft);
+    if (shoes) {
+      an.add(mesh(cyl(0.05, 0.055, outfit === 'fight' ? 0.14 : 0.06), fM, 0, outfit === 'fight' ? 0.04 : 0.0, 0));
+      if (outfit === 'fight') an.add(mesh(cyl(0.052, 0.052, 0.015), whiteM, 0, 0.1, 0));
+    } else if (outfit === 'fight' || outfit === 'weigh') {
+      an.add(mesh(cyl(0.045, 0.05, 0.06), whiteM, 0, 0.02, 0)); // ankle wrap
+    }
   }
 
   const scale = (app.height || 178) / 190;
@@ -140,120 +187,206 @@ export function buildFighter(app, opts = {}) {
   return { root, J };
 }
 
+function buildHead(head, app, skin, skinDark, hairM, darkM, outfit) {
+  head.add(mesh(sphere(0.112), skin, 0, 0.105, -0.005, 0.9, 1.08, 1.0));
+  head.add(mesh(sphere(0.088), skin, 0, 0.05, 0.022, 0.92, 0.85, 1.0)); // rahang
+  head.add(mesh(sphere(0.04), skin, 0, 0.012, 0.075, 1.0, 0.8, 0.8)); // dagu
+  const eyeW = mat('#f4f0ea', 0.3), iris = mat('#2b1a10', 0.25), lip = mat(shade(app.skin || '#c68a5c', 0.72), 0.5);
+  for (const s of [-1, 1]) {
+    head.add(mesh(sphere(0.026), skin, s * 0.055, 0.075, 0.07, 1.1, 0.7, 0.8)); // pipi
+    head.add(mesh(sphere(0.0165), eyeW, s * 0.038, 0.113, 0.091, 1.1, 0.75, 0.55));
+    head.add(mesh(sphere(0.0085), iris, s * 0.038, 0.113, 0.1, 1, 1, 0.5));
+    const brow = mesh(box(0.042, 0.01, 0.014), hairM, s * 0.04, 0.138, 0.1); brow.rotation.z = -s * 0.12; head.add(brow);
+    head.add(mesh(sphere(0.026), skin, s * 0.1, 0.1, -0.005, 0.45, 1, 0.75)); // telinga
+    head.add(mesh(sphere(0.018), skinDark, s * 0.104, 0.1, -0.003, 0.3, 0.7, 0.5));
+  }
+  head.add(mesh(box(0.08, 0.016, 0.02), skin, 0, 0.13, 0.098)); // tulang alis
+  const nose = mesh(box(0.022, 0.05, 0.028), skin, 0, 0.087, 0.108); nose.rotation.x = -0.28; head.add(nose);
+  head.add(mesh(sphere(0.016), skin, 0, 0.068, 0.115, 1.3, 0.8, 0.9));
+  head.add(mesh(capsule(0.008, 0.03), lip, 0, 0.044, 0.099)).rotation.z = Math.PI / 2;
+  addHair(head, outfit === 'ref' ? 'cepak' : app.hair, hairM);
+  addBeard(head, app.beard, hairM);
+  if (outfit === 'coach') {
+    const capM = mat(app.jacket || '#1b2440', 0.7);
+    head.add(mesh(sphere(0.122, 0, 1.45), capM, 0, 0.11, -0.005, 0.93, 1.05, 1.0));
+    const brim = mesh(cyl(0.09, 0.09, 0.012), capM, 0, 0.145, 0.1, 1, 1, 0.8); brim.rotation.x = 0.25; head.add(brim);
+  }
+}
+
 function addHair(head, style, m) {
-  const add = (g, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0) => { const h = mesh(g, m, x, y, z); h.scale.set(sx, sy, sz); h.rotation.x = rx; head.add(h); return h; };
+  const add = (g, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0) => { const h = mesh(g, m, x, y, z, sx, sy, sz); h.rotation.x = rx; head.add(h); return h; };
   switch (style) {
     case 'botak': break;
-    case 'cepak': add(sphere(0.119, 18, 10, 0, 1.15), 0, 0.105, -0.01, 0.92, 1.08, 1, -0.3); break;
-    case 'pendek': add(sphere(0.124, 18, 12, 0, 1.55), 0, 0.105, -0.012, 0.93, 1.08, 1.02, -0.38); break;
+    case 'cepak': add(sphere(0.116, 0, 1.2), 0, 0.107, -0.012, 0.92, 1.08, 1.0, -0.32); break;
+    case 'pendek': add(sphere(0.12, 0, 1.55), 0, 0.107, -0.014, 0.93, 1.08, 1.03, -0.4); break;
     case 'spike':
-      add(sphere(0.12, 18, 10, 0, 1.2), 0, 0.105, -0.01, 0.92, 1.08, 1, -0.3);
-      for (let i = 0; i < 9; i++) {
-        const a = (i / 9) * Math.PI * 2, r = 0.055;
-        const c = add(new THREE.ConeGeometry(0.03, 0.08, 6), Math.cos(a) * r, 0.215, Math.sin(a) * r - 0.01);
-        c.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5);
+      add(sphere(0.117, 0, 1.25), 0, 0.107, -0.012, 0.92, 1.08, 1.0, -0.32);
+      for (let i = 0; i < 11; i++) {
+        const a = (i / 11) * Math.PI * 2, r = 0.05 + (i % 2) * 0.015;
+        const c = add(cached('cone', () => new THREE.ConeGeometry(0.028, 0.08, 7)), Math.cos(a) * r, 0.215, Math.sin(a) * r - 0.015);
+        c.rotation.set(Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55);
       }
       break;
     case 'mohawk':
-      add(box(0.04, 0.09, 0.24), 0, 0.2, -0.02);
-      add(sphere(0.117, 18, 10, 0, 1.0), 0, 0.105, -0.01, 0.92, 1.08, 1, -0.3);
+      add(sphere(0.114, 0, 1.0), 0, 0.107, -0.012, 0.92, 1.08, 1.0, -0.32);
+      for (let i = 0; i < 6; i++) add(cached('mh', () => new THREE.ConeGeometry(0.03, 0.1, 6)), 0, 0.2 + Math.sin(i / 5 * Math.PI) * 0.03, 0.07 - i * 0.035).rotation.x = -0.3 - i * 0.12;
       break;
-    case 'undercut':
-      add(sphere(0.125, 18, 10, 0, 0.95), 0, 0.12, 0.0, 0.95, 1.25, 1.05, -0.15);
-      break;
+    case 'undercut': add(sphere(0.122, 0, 0.95), 0, 0.125, 0.0, 0.96, 1.3, 1.06, -0.12); break;
     case 'gondrong':
-      add(sphere(0.126, 18, 12, 0, 1.6), 0, 0.105, -0.012, 0.94, 1.08, 1.03, -0.42);
-      add(box(0.2, 0.22, 0.06), 0, 0.0, -0.085);
+      add(sphere(0.122, 0, 1.6), 0, 0.107, -0.014, 0.95, 1.08, 1.04, -0.44);
+      add(limb([[0.1, 0], [0.105, -0.1], [0.09, -0.2]]), 0, 0.12, -0.065, 1, 1, 0.5);
       break;
     case 'kuncir':
-      add(sphere(0.124, 18, 12, 0, 1.5), 0, 0.105, -0.012, 0.93, 1.08, 1.02, -0.38);
-      add(sphere(0.045, 10, 8), 0, 0.16, -0.12);
-      add(capsule(0.025, 0.08), 0, 0.09, -0.15);
+      add(sphere(0.12, 0, 1.5), 0, 0.107, -0.014, 0.93, 1.08, 1.03, -0.4);
+      add(sphere(0.042), 0, 0.165, -0.115);
+      add(capsule(0.022, 0.08), 0, 0.09, -0.14);
       break;
-    case 'afro':
-      add(sphere(0.155, 16, 12), 0, 0.16, -0.055, 1, 0.9, 0.95);
-      break;
+    case 'afro': add(sphere(0.152), 0, 0.165, -0.05, 1.0, 0.9, 0.96); break;
     case 'gimbal':
-      add(sphere(0.125, 18, 12, 0, 1.55), 0, 0.105, -0.012, 0.93, 1.08, 1.02, -0.38);
-      for (let i = 0; i < 10; i++) {
-        const a = Math.PI * 0.15 + (i / 9) * Math.PI * 0.7;
-        const d = add(capsule(0.016, 0.18), Math.cos(a) * 0.1, 0.0, -Math.sin(a) * 0.09);
-        d.rotation.z = Math.cos(a) * 0.2;
+      add(sphere(0.12, 0, 1.55), 0, 0.107, -0.014, 0.93, 1.08, 1.03, -0.4);
+      for (let i = 0; i < 12; i++) {
+        const a = Math.PI * 0.12 + (i / 11) * Math.PI * 0.76;
+        const d = add(capsule(0.014, 0.17), Math.cos(a) * 0.098, 0.02, -Math.sin(a) * 0.085);
+        d.rotation.z = Math.cos(a) * 0.25; d.rotation.x = -Math.sin(a) * 0.15;
       }
       break;
   }
 }
 
 function addBeard(head, style, m) {
-  const add = (g, x, y, z, sx = 1, sy = 1, sz = 1) => { const h = mesh(g, m, x, y, z); h.scale.set(sx, sy, sz); head.add(h); return h; };
+  const add = (g, x, y, z, sx = 1, sy = 1, sz = 1) => { const h = mesh(g, m, x, y, z, sx, sy, sz); head.add(h); return h; };
   switch (style) {
-    case 'tipis': add(sphere(0.094, 14, 10, 1.5, 1.2), 0, 0.06, 0.021, 0.97, 0.85, 1.02); break;
-    case 'kumis': add(box(0.07, 0.014, 0.02), 0, 0.06, 0.104); break;
-    case 'kambing': add(box(0.07, 0.014, 0.02), 0, 0.06, 0.104); add(new THREE.ConeGeometry(0.03, 0.07, 8), 0, -0.005, 0.085).rotation.x = Math.PI; break;
-    case 'lebat': add(sphere(0.1, 14, 10, 1.3, 1.5), 0, 0.06, 0.022, 0.98, 0.95, 1.05); add(box(0.07, 0.016, 0.02), 0, 0.06, 0.106); break;
+    case 'tipis': add(sphere(0.091, 1.55, 1.15), 0, 0.052, 0.023, 0.97, 0.88, 1.03); break;
+    case 'kumis': add(capsule(0.009, 0.05), 0, 0.058, 0.104).rotation.z = Math.PI / 2; break;
+    case 'kambing': add(capsule(0.009, 0.05), 0, 0.058, 0.104).rotation.z = Math.PI / 2; add(sphere(0.028), 0, 0.012, 0.09, 1, 1.4, 0.8); break;
+    case 'lebat': add(sphere(0.097, 1.3, 1.5), 0, 0.054, 0.024, 0.99, 0.95, 1.06); add(capsule(0.011, 0.055), 0, 0.058, 0.106).rotation.z = Math.PI / 2; break;
   }
 }
 
 // ======== POSES ========
 // konvensi: lengan/kaki x negatif = ke depan; tulang punggung x positif = condong ke depan; lutut x positif = ditekuk
-const J_NAMES = ['body', 'hips', 'spine', 'chest', 'neck', 'head', 'lSh', 'lEl', 'rSh', 'rEl', 'lHip', 'lKn', 'lAn', 'rHip', 'rKn', 'rAn'];
-const P = (o) => o;
+export const J_NAMES = ['body', 'hips', 'spine', 'chest', 'neck', 'head', 'lSh', 'lEl', 'rSh', 'rEl', 'lHip', 'lKn', 'lAn', 'rHip', 'rKn', 'rAn'];
+const Z = [0, 0, 0];
+const LEGS_STAND = { lHip: [0, 0, 0.05], lKn: [0.05, 0, 0], rHip: [0, 0, -0.05], rKn: [0.05, 0, 0], lAn: [0, 0, 0], rAn: [0, 0, 0] };
+const SIT = { lHip: [-1.5, 0, 0.12], lKn: [1.5, 0, 0], lAn: [0.05, 0, 0], rHip: [-1.5, 0, -0.12], rKn: [1.5, 0, 0], rAn: [0.05, 0, 0], dy: -0.44 };
 export const POSES = {
-  guard: P({
+  guard: {
     hips: [0, -0.45, 0], spine: [0.1, 0.12, 0], chest: [0.06, 0.12, 0], neck: [0.0, 0.1, 0], head: [-0.08, 0.1, 0],
     lSh: [-0.75, 0.15, -0.05], lEl: [-1.95, 0, 0.15], rSh: [-0.55, -0.35, 0.18], rEl: [-2.25, 0, -0.1],
-    lHip: [-0.42, 0, 0.1], lKn: [0.5, 0, 0], lAn: [-0.08, 0, 0], rHip: [0.22, 0, -0.1], rKn: [0.42, 0, 0], rAn: [-0.25, 0, 0],
-    dy: -0.07,
-  }),
-  block: P({
+    lHip: [-0.42, 0, 0.1], lKn: [0.5, 0, 0], lAn: [-0.08, 0, 0], rHip: [0.22, 0, -0.1], rKn: [0.42, 0, 0], rAn: [-0.25, 0, 0], dy: -0.07,
+  },
+  block: {
     hips: [0, -0.3, 0], spine: [0.22, 0.05, 0], chest: [0.08, 0.15, 0], head: [0.15, 0.05, 0], neck: [0.05, 0.05, 0],
     lSh: [-1.15, 0.45, 0.05], lEl: [-2.35, 0, 0.2], rSh: [-1.1, -0.55, -0.05], rEl: [-2.35, 0, -0.2],
     lHip: [-0.4, 0, 0.1], lKn: [0.6, 0, 0], lAn: [-0.1, 0, 0], rHip: [0.25, 0, -0.1], rKn: [0.55, 0, 0], rAn: [-0.3, 0, 0], dy: -0.1,
-  }),
-  victory: P({
-    hips: [0, 0, 0], spine: [-0.15, 0, 0], chest: [-0.1, 0, 0], head: [-0.35, 0, 0], neck: [-0.1, 0, 0],
-    lSh: [-0.4, 0, 2.6], lEl: [-0.4, 0, 0], rSh: [-0.4, 0, -2.6], rEl: [-0.4, 0, 0],
-    lHip: [-0.05, 0, 0.12], lKn: [0.05, 0, 0], rHip: [0.05, 0, -0.12], rKn: [0.05, 0, 0], lAn: [0, 0, 0], rAn: [0, 0, 0], dy: 0,
-  }),
-  taunt: P({
-    hips: [0, -0.2, 0], spine: [-0.1, 0, 0], chest: [-0.15, 0.1, 0], head: [-0.15, 0.1, 0],
+  },
+  faceoff: {
+    hips: [0, -0.1, 0], spine: [0.15, 0, 0], chest: [0.05, 0.05, 0], neck: [0.1, 0, 0], head: [0.05, 0, 0],
+    lSh: [-0.9, 0.3, 0.0], lEl: [-2.1, 0, 0.15], rSh: [-0.9, -0.3, 0.0], rEl: [-2.1, 0, -0.15],
+    lHip: [-0.1, 0, 0.1], lKn: [0.12, 0, 0], rHip: [0.08, 0, -0.1], rKn: [0.12, 0, 0], lAn: Z, rAn: Z, dy: -0.01,
+  },
+  victory: {
+    hips: Z, spine: [-0.15, 0, 0], chest: [-0.1, 0, 0], head: [-0.35, 0, 0], neck: [-0.1, 0, 0],
+    lSh: [-0.4, 0, 2.6], lEl: [-0.4, 0, 0], rSh: [-0.4, 0, -2.6], rEl: [-0.4, 0, 0], ...LEGS_STAND, lHip: [-0.05, 0, 0.12], rHip: [0.05, 0, -0.12], dy: 0,
+  },
+  raiseL: { // satu tangan diangkat (diangkat wasit)
+    hips: Z, spine: [-0.08, 0, 0], chest: [-0.05, 0, 0.05], head: [-0.25, 0, 0], neck: Z,
+    lSh: [-0.15, 0, 2.75], lEl: [-0.15, 0, 0], rSh: [0.0, 0, -0.25], rEl: [-1.2, 0, 0], ...LEGS_STAND, dy: 0,
+  },
+  belt: { // angkat sabuk di atas kepala
+    hips: Z, spine: [-0.18, 0, 0], chest: [-0.12, 0, 0], head: [-0.4, 0, 0], neck: [-0.1, 0, 0],
+    lSh: [-0.35, 0, 2.62], lEl: [0, 0, 0.55], rSh: [-0.35, 0, -2.62], rEl: [0, 0, -0.55], ...LEGS_STAND, lHip: [-0.05, 0, 0.15], rHip: [0.05, 0, -0.15], dy: 0,
+  },
+  beltWaist: { // sabuk di pinggang, tangan menunjuk ke penonton
+    hips: Z, spine: [-0.05, 0, 0], chest: [-0.05, 0.1, 0], head: [-0.2, 0.1, 0], neck: Z,
+    lSh: [-1.9, 0, 0.5], lEl: [-0.2, 0, 0], rSh: [0.05, 0, -0.35], rEl: [-1.6, 0, 0], ...LEGS_STAND, dy: 0,
+  },
+  flex: { // double biceps
+    hips: Z, spine: [-0.06, 0, 0], chest: [-0.08, 0, 0], head: [-0.05, 0, 0], neck: Z,
+    lSh: [-0.15, 0, 1.45], lEl: [0, 0, 1.75], rSh: [-0.15, 0, -1.45], rEl: [0, 0, -1.75],
+    lHip: [-0.05, 0, 0.18], lKn: [0.08, 0, 0], rHip: [0.05, 0, -0.18], rKn: [0.08, 0, 0], lAn: Z, rAn: Z, dy: -0.01,
+  },
+  flex2: { // most muscular / lat spread
+    hips: Z, spine: [0.25, 0, 0], chest: [0.15, 0, 0], head: [-0.15, 0, 0], neck: Z,
+    lSh: [-0.5, 0.6, 0.55], lEl: [-1.4, 0, -0.6], rSh: [-0.5, -0.6, -0.55], rEl: [-1.4, 0, 0.6],
+    lHip: [-0.15, 0, 0.18], lKn: [0.25, 0, 0], rHip: [0.05, 0, -0.18], rKn: [0.25, 0, 0], lAn: Z, rAn: Z, dy: -0.04,
+  },
+  taunt: {
+    hips: [0, -0.2, 0], spine: [-0.1, 0, 0], chest: [-0.15, 0.1, 0], head: [-0.15, 0.1, 0], neck: Z,
     lSh: [-0.3, 0, 1.2], lEl: [-0.9, 0, 0], rSh: [-0.3, 0, -1.2], rEl: [-0.9, 0, 0],
-    lHip: [-0.2, 0, 0.2], lKn: [0.25, 0, 0], rHip: [0.15, 0, -0.2], rKn: [0.25, 0, 0], lAn: [0, 0, 0], rAn: [0, 0, 0], dy: -0.03,
-  }),
-  stand: P({
-    hips: [0, 0, 0], spine: [0, 0, 0], chest: [0, 0, 0], head: [0, 0, 0], neck: [0, 0, 0],
-    lSh: [0.05, 0, 0.12], lEl: [-0.2, 0, 0], rSh: [0.05, 0, -0.12], rEl: [-0.2, 0, 0],
-    lHip: [0, 0, 0.05], lKn: [0.05, 0, 0], rHip: [0, 0, -0.05], rKn: [0.05, 0, 0], lAn: [0, 0, 0], rAn: [0, 0, 0], dy: 0,
-  }),
-  down: P({
-    body: [-1.48, 0, 0], hips: [0, 0, 0.05], spine: [0.05, 0, 0], chest: [0, 0, 0], head: [0.2, 0.4, 0], neck: [0, 0, 0],
+    lHip: [-0.2, 0, 0.2], lKn: [0.25, 0, 0], rHip: [0.15, 0, -0.2], rKn: [0.25, 0, 0], lAn: Z, rAn: Z, dy: -0.03,
+  },
+  stand: {
+    hips: Z, spine: Z, chest: Z, head: Z, neck: Z,
+    lSh: [0.05, 0, 0.12], lEl: [-0.2, 0, 0], rSh: [0.05, 0, -0.12], rEl: [-0.2, 0, 0], ...LEGS_STAND, dy: 0,
+  },
+  walkin: { // jalan masuk ring, sarung tinju di depan
+    hips: Z, spine: [0.06, 0, 0], chest: Z, head: [0.02, 0, 0], neck: Z,
+    lSh: [-0.5, 0.15, 0.1], lEl: [-1.5, 0, 0.1], rSh: [-0.5, -0.15, -0.1], rEl: [-1.5, 0, -0.1], ...LEGS_STAND, dy: 0,
+  },
+  handsHips: {
+    hips: Z, spine: [-0.03, 0, 0], chest: Z, head: [0, 0, 0], neck: Z,
+    lSh: [0.1, 0, 0.55], lEl: [-1.6, 0, -0.3], rSh: [0.1, 0, -0.55], rEl: [-1.6, 0, 0.3], ...LEGS_STAND, lHip: [0, 0, 0.12], rHip: [0, 0, -0.12], dy: 0,
+  },
+  sitCorner: { // duduk di bangku sudut, lengan di tali
+    hips: Z, spine: [-0.12, 0, 0], chest: [-0.08, 0, 0], neck: Z, head: [-0.12, 0, 0],
+    lSh: [-0.2, 0, 1.25], lEl: [-0.4, 0, 0.2], rSh: [-0.2, 0, -1.25], rEl: [-0.4, 0, -0.2], ...SIT,
+  },
+  sitTable: { // duduk di meja konferensi pers
+    hips: Z, spine: [0.1, 0, 0], chest: [0.05, 0, 0], neck: Z, head: [-0.05, 0, 0],
+    lSh: [-0.75, 0, 0.12], lEl: [-1.0, 0, -0.3], rSh: [-0.75, 0, -0.12], rEl: [-1.0, 0, 0.3], ...SIT,
+  },
+  down: {
+    body: [-1.48, 0, 0], hips: [0, 0, 0.05], spine: [0.05, 0, 0], chest: Z, head: [0.2, 0.4, 0], neck: Z,
     lSh: [-0.2, 0, 1.3], lEl: [-0.6, 0, 0], rSh: [-0.6, 0, -1.0], rEl: [-1.0, 0, 0],
     lHip: [-0.25, 0, 0.25], lKn: [0.5, 0, 0], rHip: [-0.05, 0, -0.15], rKn: [0.15, 0, 0], lAn: [0.3, 0, 0], rAn: [0.3, 0, 0], dy: 0, dz: 0,
-  }),
-  kneel: P({
-    body: [0, 0, 0], hips: [0, 0, 0], spine: [0.5, 0, 0], chest: [0.2, 0, 0], head: [0.2, 0, 0],
+  },
+  kneel: {
+    body: Z, hips: Z, spine: [0.5, 0, 0], chest: [0.2, 0, 0], head: [0.2, 0, 0], neck: Z,
     lSh: [-0.6, 0, 0.2], lEl: [-0.5, 0, 0], rSh: [-0.9, 0, -0.2], rEl: [-0.3, 0, 0],
-    lHip: [-1.5, 0, 0.1], lKn: [1.6, 0, 0], lAn: [0, 0, 0], rHip: [0.1, 0, -0.1], rKn: [1.6, 0, 0], rAn: [0.6, 0, 0], dy: -0.48,
-  }),
+    lHip: [-1.5, 0, 0.1], lKn: [1.6, 0, 0], lAn: Z, rHip: [0.1, 0, -0.1], rKn: [1.6, 0, 0], rAn: [0.6, 0, 0], dy: -0.48,
+  },
+  dejected: { // kalah, kepala tertunduk
+    hips: Z, spine: [0.25, 0, 0], chest: [0.1, 0, 0], head: [0.45, 0, 0], neck: [0.1, 0, 0],
+    lSh: [0.1, 0, 0.1], lEl: [-0.3, 0, 0], rSh: [0.1, 0, -0.1], rEl: [-0.3, 0, 0], ...LEGS_STAND, dy: -0.02,
+  },
   // wasit
-  refIdle: P({
-    hips: [0, 0, 0], spine: [0.12, 0, 0], chest: [0.05, 0, 0], head: [0, 0, 0],
+  refIdle: {
+    hips: Z, spine: [0.12, 0, 0], chest: [0.05, 0, 0], head: Z, neck: Z,
     lSh: [-0.2, 0, 0.25], lEl: [-0.9, 0, 0], rSh: [-0.2, 0, -0.25], rEl: [-0.9, 0, 0],
-    lHip: [-0.05, 0, 0.12], lKn: [0.2, 0, 0], rHip: [0.05, 0, -0.12], rKn: [0.2, 0, 0], lAn: [0, 0, 0], rAn: [0, 0, 0], dy: -0.03,
-  }),
-  refCount: P({
-    hips: [0, 0, 0], spine: [0.5, 0, 0], chest: [0.15, 0, 0], head: [-0.2, 0, 0],
+    lHip: [-0.05, 0, 0.12], lKn: [0.2, 0, 0], rHip: [0.05, 0, -0.12], rKn: [0.2, 0, 0], lAn: Z, rAn: Z, dy: -0.03,
+  },
+  refCount: {
+    hips: Z, spine: [0.5, 0, 0], chest: [0.15, 0, 0], head: [-0.2, 0, 0], neck: Z,
     lSh: [-0.2, 0, 0.3], lEl: [-0.5, 0, 0], rSh: [-1.4, 0, -0.1], rEl: [-0.2, 0, 0],
-    lHip: [-0.3, 0, 0.15], lKn: [0.6, 0, 0], rHip: [0.1, 0, -0.15], rKn: [0.6, 0, 0], lAn: [0, 0, 0], rAn: [0, 0, 0], dy: -0.12,
-  }),
-  refStop: P({
-    hips: [0, 0, 0], spine: [0.1, 0, 0], chest: [0, 0, 0], head: [0, 0, 0],
-    lSh: [-0.2, 0, 1.55], lEl: [0, 0, 0], rSh: [-0.2, 0, -1.55], rEl: [0, 0, 0],
-    lHip: [-0.1, 0, 0.2], lKn: [0.2, 0, 0], rHip: [0.1, 0, -0.2], rKn: [0.2, 0, 0], lAn: [0, 0, 0], rAn: [0, 0, 0], dy: -0.03,
-  }),
+    lHip: [-0.3, 0, 0.15], lKn: [0.6, 0, 0], rHip: [0.1, 0, -0.15], rKn: [0.6, 0, 0], lAn: Z, rAn: Z, dy: -0.12,
+  },
+  refStop: {
+    hips: Z, spine: [0.1, 0, 0], chest: Z, head: Z, neck: Z,
+    lSh: [-0.2, 0, 1.55], lEl: Z, rSh: [-0.2, 0, -1.55], rEl: Z,
+    lHip: [-0.1, 0, 0.2], lKn: [0.2, 0, 0], rHip: [0.1, 0, -0.2], rKn: [0.2, 0, 0], lAn: Z, rAn: Z, dy: -0.03,
+  },
+  refRaise: { // mengangkat tangan pemenang (tangan kanan wasit ke atas)
+    hips: Z, spine: [0.02, 0, -0.05], chest: Z, head: [-0.1, -0.3, 0], neck: Z,
+    lSh: [0.05, 0, 0.15], lEl: [-0.3, 0, 0], rSh: [-0.2, 0, -2.7], rEl: [-0.1, 0, 0], ...LEGS_STAND, dy: 0,
+  },
+  // pelatih
+  coachIdle: {
+    hips: Z, spine: [0.15, 0, 0], chest: [0.05, 0, 0], head: [0, 0, 0], neck: Z,
+    lSh: [-0.6, 0, 0.3], lEl: [-1.3, 0, -0.4], rSh: [-0.6, 0, -0.3], rEl: [-1.3, 0, 0.4], ...LEGS_STAND, dy: 0,
+  },
+  massage: { // memijat bahu petarung
+    hips: Z, spine: [0.55, 0, 0], chest: [0.15, 0, 0], head: [-0.25, 0, 0], neck: Z,
+    lSh: [-1.35, 0, 0.18], lEl: [-0.6, 0, 0], rSh: [-1.35, 0, -0.18], rEl: [-0.6, 0, 0],
+    lHip: [-0.2, 0, 0.12], lKn: [0.25, 0, 0], rHip: [0.15, 0, -0.12], rKn: [0.2, 0, 0], lAn: Z, rAn: Z, dy: -0.04,
+  },
+  // jurnalis / penonton press
+  photo: {
+    hips: Z, spine: [0.05, 0, 0], chest: Z, head: [0.05, 0, 0], neck: Z,
+    lSh: [-1.3, 0, -0.35], lEl: [-1.5, 0, 0], rSh: [-1.3, 0, 0.35], rEl: [-1.5, 0, 0], ...LEGS_STAND, dy: 0,
+  },
 };
 
-// klip serangan: keyframes [t, pose-overrides]
 const CLIPS = {
   jab: [[0, {}], [0.35, { lSh: [-1.55, 0.18, -0.1], lEl: [-0.05, 0, 0], chest: [0.06, -0.15, 0], hips: [0, -0.6, 0], head: [-0.05, 0.25, 0], dz: 0.08 }], [0.6, { lSh: [-1.55, 0.18, -0.1], lEl: [-0.08, 0, 0], chest: [0.06, -0.15, 0], hips: [0, -0.6, 0], head: [-0.05, 0.25, 0], dz: 0.08 }], [1, {}]],
   cross: [[0, {}], [0.15, { rSh: [-0.4, -0.3, 0.1], chest: [0.05, 0.25, 0] }], [0.45, { rSh: [-1.58, -0.2, 0.08], rEl: [-0.05, 0, 0], chest: [0.12, -0.35, 0], spine: [0.15, -0.2, 0], hips: [0, -0.05, 0], head: [-0.05, -0.05, 0], rHip: [0.15, 0, -0.1], rAn: [-0.4, 0, 0], dz: 0.15 }], [0.65, { rSh: [-1.58, -0.2, 0.08], rEl: [-0.05, 0, 0], chest: [0.12, -0.35, 0], spine: [0.15, -0.2, 0], hips: [0, -0.05, 0], dz: 0.15 }], [1, {}]],
@@ -266,15 +399,23 @@ const CLIPS = {
   dodge: [[0, {}], [0.35, { spine: [-0.45, 0, 0.25], chest: [-0.1, 0, 0.1], head: [-0.2, 0, 0], dy: -0.12, dz: -0.15, lKn: [0.8, 0, 0], rKn: [0.7, 0, 0] }], [0.7, { spine: [-0.4, 0, 0.2], dy: -0.1, dz: -0.12 }], [1, {}]],
   getup: [[0, { ...POSES.down }], [0.45, { ...POSES.kneel }], [1, {}]],
   taunt: [[0, {}], [0.3, POSES.taunt], [0.7, { ...POSES.taunt, chest: [-0.25, 0.2, 0], head: [-0.3, 0, 0] }], [1, {}]],
+  flexShow: [[0, {}], [0.2, POSES.flex], [0.5, { ...POSES.flex, chest: [-0.12, 0.25, 0], head: [-0.1, 0.3, 0] }], [0.6, POSES.flex2], [0.85, POSES.flex2], [1, {}]],
+  point: [[0, {}], [0.25, { rSh: [-1.6, -0.1, 0.0], rEl: [-0.05, 0, 0], chest: [0, -0.2, 0], head: [-0.1, 0, 0] }], [0.8, { rSh: [-1.6, -0.1, 0.0], rEl: [-0.05, 0, 0], chest: [0, -0.2, 0], head: [-0.15, 0, 0] }], [1, {}]],
+  talk: [[0, {}], [0.25, { rSh: [-0.9, 0, -0.2], rEl: [-1.0, 0, 0.3], head: [-0.05, 0.1, 0] }], [0.5, { rSh: [-1.0, 0, -0.35], rEl: [-0.7, 0, 0.2], head: [0.03, -0.05, 0] }], [0.75, { rSh: [-0.9, 0, -0.15], rEl: [-1.1, 0, 0.3], head: [-0.05, 0.05, 0] }], [1, {}]],
+  shout: [[0, {}], [0.2, { rSh: [-1.5, 0, -0.1], rEl: [-0.1, 0, 0], lSh: [-1.0, 0.5, 0.2], lEl: [-2.2, 0, 0], spine: [0.25, 0, 0], head: [-0.15, 0, 0] }], [0.45, { rSh: [-1.2, 0, -0.2], rEl: [-0.4, 0, 0], lSh: [-1.0, 0.5, 0.2], lEl: [-2.2, 0, 0], spine: [0.25, 0, 0] }], [0.7, { rSh: [-1.6, 0, -0.1], rEl: [-0.1, 0, 0], lSh: [-1.0, 0.5, 0.2], lEl: [-2.2, 0, 0], spine: [0.25, 0, 0] }], [1, {}]],
+  clap: [[0, {}], [0.25, { lSh: [-1.2, 0.6, 0], lEl: [-0.7, 0, 0], rSh: [-1.2, -0.6, 0], rEl: [-0.7, 0, 0] }], [0.4, { lSh: [-1.2, 0.3, 0.3], lEl: [-0.7, 0, 0], rSh: [-1.2, -0.3, -0.3], rEl: [-0.7, 0, 0] }], [0.55, { lSh: [-1.2, 0.6, 0], lEl: [-0.7, 0, 0], rSh: [-1.2, -0.6, 0], rEl: [-0.7, 0, 0] }], [0.7, { lSh: [-1.2, 0.3, 0.3], lEl: [-0.7, 0, 0], rSh: [-1.2, -0.3, -0.3], rEl: [-0.7, 0, 0] }], [1, {}]],
+  wave: [[0, {}], [0.2, { rSh: [-0.2, 0, -2.6], rEl: [0, 0, -0.4] }], [0.4, { rSh: [-0.2, 0, -2.4], rEl: [0, 0, 0.3] }], [0.6, { rSh: [-0.2, 0, -2.6], rEl: [0, 0, -0.4] }], [0.8, { rSh: [-0.2, 0, -2.4], rEl: [0, 0, 0.3] }], [1, {}]],
+  stepUp: [[0, {}], [0.4, { lHip: [-1.2, 0, 0.1], lKn: [1.4, 0, 0], spine: [0.25, 0, 0] }], [0.7, { rHip: [-0.6, 0, -0.1], rKn: [1.2, 0, 0], spine: [0.15, 0, 0] }], [1, {}]],
+  duck: [[0, {}], [0.5, { spine: [0.9, 0, 0], chest: [0.2, 0, 0], head: [-0.4, 0, 0], lHip: [-0.9, 0, 0.1], lKn: [1.2, 0, 0], rHip: [-0.3, 0, -0.1], rKn: [1.0, 0, 0], dy: -0.25 }], [1, {}]],
+  drink: [[0, {}], [0.3, { rSh: [-1.0, 0, -0.5], rEl: [-2.3, 0, 0], head: [-0.35, 0, 0] }], [0.7, { rSh: [-1.0, 0, -0.5], rEl: [-2.3, 0, 0], head: [-0.35, 0, 0] }], [1, {}]],
 };
 
 const ease = t => t * t * (3 - 2 * t);
-function v3(p, j, base) { return p[j] || base[j] || [0, 0, 0]; }
+function v3(p, j, base) { return p[j] || base[j] || Z; }
 
 export class Animator {
   constructor(J, basePose = 'guard') {
     this.J = J;
-    this.base = basePose;
     this.cur = {};
     for (const n of J_NAMES) this.cur[n] = [0, 0, 0];
     this.cur.dy = 0; this.cur.dz = 0;
@@ -282,20 +423,19 @@ export class Animator {
     this.time = Math.random() * 10;
     this.walkPhase = 0;
     this.move = { f: 0, s: 0 };
-    this.bodyK = 10;
+    this.bodyK = 10; this.speed = 14;
     this.snap(basePose);
-    this.base = basePose;
   }
   snap(name) {
     const p = POSES[name] || POSES.guard;
-    for (const n of J_NAMES) this.cur[n] = (p[n] || [0, 0, 0]).slice();
+    for (const n of J_NAMES) this.cur[n] = (p[n] || Z).slice();
     this.cur.dy = p.dy || 0; this.cur.dz = p.dz || 0;
     this.base = name;
     this.apply(0);
     this.J.body.position.y = name === 'down' ? 0.13 : 0;
   }
   setBase(name) { this.base = name; }
-  play(name, dur) { this.clip = name; this.t = 0; this.dur = dur; }
+  play(name, dur) { if (!CLIPS[name]) return; this.clip = name; this.t = 0; this.dur = dur; }
   get playing() { return !!this.clip; }
 
   _target() {
@@ -321,10 +461,10 @@ export class Animator {
     this.time += dt;
     if (this.clip) { this.t += dt; if (this.t >= this.dur) this.clip = null; }
     const tgt = this._target();
-    const k = 1 - Math.exp(-(this.clip ? 38 : 14) * dt);
+    const k = 1 - Math.exp(-(this.clip ? 42 : this.speed) * dt);
     const kb = 1 - Math.exp(-this.bodyK * dt);
     for (const n of J_NAMES) {
-      const c = this.cur[n], g = tgt[n] || [0, 0, 0];
+      const c = this.cur[n], g = tgt[n] || Z;
       const kk = n === 'body' ? kb : k;
       c[0] += (g[0] - c[0]) * kk; c[1] += (g[1] - c[1]) * kk; c[2] += (g[2] - c[2]) * kk;
     }
@@ -337,37 +477,39 @@ export class Animator {
   apply(dt0 = 0.016) {
     const J = this.J, c = this.cur;
     for (const n of J_NAMES) { const j = J[n]; if (j) j.rotation.set(c[n][0], c[n][1], c[n][2]); }
-    let dy = c.dy, extraL = 0, extraR = 0, extraKL = 0, extraKR = 0;
-    const fighting = this.base === 'guard' || this.base === 'block';
+    let dy = c.dy;
+    const b = this.base, tm = this.time;
+    const fighting = b === 'guard' || b === 'block';
     if (fighting && !this.clip) {
-      // pantulan kuda-kuda
-      dy += Math.sin(this.time * 6.5) * 0.012;
-      J.chest.rotation.y += Math.sin(this.time * 3.2) * 0.04;
-      J.lSh.rotation.x += Math.sin(this.time * 6.5 + 1) * 0.04;
-      J.rSh.rotation.x += Math.sin(this.time * 6.5 + 2) * 0.04;
+      dy += Math.sin(tm * 6.5) * 0.012;
+      J.chest.rotation.y += Math.sin(tm * 3.2) * 0.04;
+      J.lSh.rotation.x += Math.sin(tm * 6.5 + 1) * 0.04;
+      J.rSh.rotation.x += Math.sin(tm * 6.5 + 2) * 0.04;
+    } else if (!this.clip && b !== 'down') {
+      // napas
+      J.chest.rotation.x += Math.sin(tm * 1.8) * 0.015;
+      J.head.rotation.x += Math.sin(tm * 1.8 + 0.5) * 0.01;
     }
-    if (this.base === 'victory') { dy += Math.abs(Math.sin(this.time * 5)) * 0.08; J.lSh.rotation.z += Math.sin(this.time * 5) * 0.15; J.rSh.rotation.z -= Math.sin(this.time * 5) * 0.15; }
+    if (b === 'victory' || b === 'belt') { dy += Math.abs(Math.sin(tm * 5)) * (b === 'belt' ? 0.03 : 0.08); J.lSh.rotation.z += Math.sin(tm * 5) * 0.1; J.rSh.rotation.z -= Math.sin(tm * 5) * 0.1; }
+    if (b === 'massage') { const m = Math.sin(tm * 9) * 0.12; J.lEl.rotation.x += m; J.rEl.rotation.x -= m; J.lSh.rotation.x += m * 0.4; J.rSh.rotation.x -= m * 0.4; }
+    if (b === 'sitCorner') { J.chest.rotation.x += Math.sin(tm * 3.2) * 0.04; dy += Math.sin(tm * 3.2) * 0.005; } // terengah-engah
+    if (b === 'flex' || b === 'flex2') { const q = Math.sin(tm * 7) * 0.04; J.lEl.rotation.z += q; J.rEl.rotation.z -= q; }
     const mv = Math.hypot(this.move.f, this.move.s);
-    if (mv > 0.05 && this.base !== 'down') {
-      this.walkPhase += mv * dt0 * 9;
+    if (mv > 0.05 && b !== 'down' && !b.startsWith('sit')) {
+      this.walkPhase += mv * dt0 * (fighting ? 9 : 7.5);
       const s = Math.sin(this.walkPhase), a = Math.min(1, mv);
-      extraL = s * 0.35 * a * Math.sign(this.move.f || 1); extraR = -extraL;
-      extraKL = Math.max(0, -s) * 0.45 * a; extraKR = Math.max(0, s) * 0.45 * a;
-      dy += Math.abs(Math.cos(this.walkPhase)) * 0.02 * a;
+      const sl = (fighting ? 0.35 : 0.5) * a * Math.sign(this.move.f || 1);
+      J.lHip.rotation.x += s * sl; J.rHip.rotation.x -= s * sl;
+      J.lKn.rotation.x += Math.max(0, -s) * 0.5 * a; J.rKn.rotation.x += Math.max(0, s) * 0.5 * a;
+      dy += Math.abs(Math.cos(this.walkPhase)) * 0.022 * a;
       J.lHip.rotation.z += this.move.s * 0.15 * s; J.rHip.rotation.z += this.move.s * 0.15 * s;
+      if (!fighting) { J.lSh.rotation.x -= s * 0.3 * a; J.rSh.rotation.x += s * 0.3 * a; J.hips.rotation.y += s * 0.06; }
     }
-    J.lHip.rotation.x += extraL; J.rHip.rotation.x += extraR;
-    J.lKn.rotation.x += extraKL; J.rKn.rotation.x += extraKR;
     J.hips.position.y = 1.0 + dy;
     J.hips.position.z = c.dz;
-    const by = this.base === 'down' ? 0.13 : 0;
+    const by = b === 'down' ? 0.13 : 0;
     J.body.position.y += (by - J.body.position.y) * Math.min(1, dt0 * 6);
   }
 }
 
-export function disposeObject(obj) {
-  obj.traverse(o => {
-    if (o.geometry && !isCached(o.geometry)) o.geometry.dispose();
-  });
-}
-function isCached(g) { for (const v of geoCache.values()) if (v === g) return true; return false; }
+export function disposeObject() { /* geometri & material di-cache, dibagi antar karakter */ }

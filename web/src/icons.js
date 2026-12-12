@@ -1,0 +1,80 @@
+// Ikon SVG FI27 (tanpa emoji) — semua inline, offline
+const P = {
+  play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  fire: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.3 1.2-3.6 2.2-4.6.3 1.6 1 2.6 2 3.1C11 9.4 10.8 6 12 3z" fill="currentColor" fill-opacity=".25"/>',
+  swords: '<path d="M4 4l9 9M4 4h4M4 4v4M20 4l-9 9M20 4h-4M20 4v4M7 17l-3 3M17 17l3 3M9 15l-2 2M15 15l2 2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  power: '<path d="M12 3v8M6.4 6.6a8 8 0 1 0 11.2 0"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  next: '<path d="M9 5l7 7-7 7"/>',
+  dumbbell: '<path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.5-6.5 8-6.5s7 2 8 6.5"/>',
+  save: '<path d="M5 3h11l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>',
+  home: '<path d="M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5"/>',
+  trophy: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v3M8 21h8M9 17h6v4H9z"/>',
+  fist: '<path d="M7 10V7a1.5 1.5 0 0 1 3 0v2M10 9V6a1.5 1.5 0 0 1 3 0v3M13 9V6.5a1.5 1.5 0 0 1 3 0V10M16 10V8.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6v-1.5a2.5 2.5 0 0 1 4-2"/>',
+  burst: '<path d="M12 2l2 6 6-3-3 6 5 2-5 2 3 6-6-3-2 6-2-6-6 3 3-6-5-2 5-2-3-6 6 3z" fill="currentColor" fill-opacity=".25"/>',
+  kick: '<path d="M9 3.5a2 2 0 1 0 0 .1M8 8l-1 6 3 2 6-1.5 4 .5M7 14l-3 6M10 10l4-3"/>',
+  upper: '<path d="M12 21V7M6 13l6-6 6 6M8 4h8"/>',
+  shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/>',
+  dodge: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor" fill-opacity=".3"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1" fill="currentColor"/><circle cx="15" cy="15" r="1" fill="currentColor"/><circle cx="15" cy="9" r="1" fill="currentColor"/><circle cx="9" cy="15" r="1" fill="currentColor"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  rotate: '<path d="M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  scale: '<path d="M4 20h16l-2-12H6zM9 8a3 3 0 0 1 6 0M12 13l2-2"/>',
+  belt: '<rect x="2" y="9" width="20" height="6" rx="2"/><circle cx="12" cy="12" r="4" fill="currentColor" fill-opacity=".3"/>',
+  money: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9v.01M18 15v.01"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  list: '<path d="M8 6h12M8 12h12M8 18h12M4 6v.01M4 12v.01M4 18v.01"/>',
+  whistle: '<path d="M3 12a5 5 0 1 0 10 0h8V8H9.5A5 5 0 0 0 3 12zM8 12v.01"/>',
+  coach: '<circle cx="9" cy="7" r="3"/><path d="M3 20c.6-3.5 3-5.5 6-5.5s5.4 2 6 5.5M16 8h5M18.5 5.5v5"/>',
+  heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  walk: '<circle cx="13" cy="4" r="2"/><path d="M10 21l2-6-3-3 2-5 3 3 3 1M9 12l-3 2"/>',
+  stats: '<path d="M3 3v18h18M7 15l4-4 3 3 5-6"/>',
+  hand: '<path d="M7 11V5a1.5 1.5 0 0 1 3 0v5M10 10V3.5a1.5 1.5 0 0 1 3 0V10M13 10V4.5a1.5 1.5 0 0 1 3 0V11M16 11V7.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5A6.5 6.5 0 0 1 5 16l-2-4a1.5 1.5 0 0 1 2.5-1.5L7 13"/>',
+  skip: '<path d="M5 5l9 7-9 7zM18 5v14" fill="currentColor" fill-opacity=".3"/>',
+  volume: '<path d="M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+};
+
+export function icon(name, cls = '') {
+  const p = P[name] || P.info;
+  return `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+}
+
+// Bendera dalam SVG
+const F = {
+  ID: '<rect width="30" height="10" fill="#e31b23"/><rect y="10" width="30" height="10" fill="#fff"/>',
+  MY: '<rect width="30" height="20" fill="#fff"/>' + [0, 2, 4, 6].map(i => `<rect y="${i * 2.86}" width="30" height="1.43" fill="#cc0001"/>`).join('') + '<rect y="18.57" width="30" height="1.43" fill="#cc0001"/><rect width="15" height="11.4" fill="#010066"/><circle cx="6" cy="5.7" r="3.2" fill="#fc0"/><circle cx="7" cy="5.7" r="2.7" fill="#010066"/>',
+  TH: '<rect width="30" height="20" fill="#a51931"/><rect y="3.3" width="30" height="13.4" fill="#f4f5f8"/><rect y="6.7" width="30" height="6.6" fill="#2d2a4a"/>',
+  PH: '<rect width="30" height="10" fill="#0038a8"/><rect y="10" width="30" height="10" fill="#ce1126"/><path d="M0 0l15 10L0 20z" fill="#fff"/><circle cx="5" cy="10" r="2" fill="#fcd116"/>',
+  VN: '<rect width="30" height="20" fill="#da251d"/><path d="M15 4l1.8 5.4h5.6l-4.6 3.3 1.8 5.4-4.6-3.4-4.6 3.4 1.8-5.4-4.6-3.3h5.6z" fill="#ff0"/>',
+  SG: '<rect width="30" height="10" fill="#ef3340"/><rect y="10" width="30" height="10" fill="#fff"/><circle cx="6" cy="5" r="3" fill="#fff"/><circle cx="7.2" cy="5" r="2.7" fill="#ef3340"/>',
+  JP: '<rect width="30" height="20" fill="#fff"/><circle cx="15" cy="10" r="6" fill="#bc002d"/>',
+  KR: '<rect width="30" height="20" fill="#fff"/><circle cx="15" cy="10" r="5" fill="#0047a0"/><path d="M10 10a5 5 0 0 1 10 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 0-5 0z" fill="#cd2e3a"/>',
+  CN: '<rect width="30" height="20" fill="#de2910"/><path d="M6 3l1.2 3.6h3.8l-3 2.2 1.1 3.6L6 10.2 2.9 12.4 4 8.8 1 6.6h3.8z" fill="#ffde00"/>',
+  IN: '<rect width="30" height="6.7" fill="#ff9933"/><rect y="6.7" width="30" height="6.6" fill="#fff"/><rect y="13.3" width="30" height="6.7" fill="#138808"/><circle cx="15" cy="10" r="2.4" fill="none" stroke="#000080" stroke-width=".8"/>',
+  US: '<rect width="30" height="20" fill="#fff"/>' + [0, 2, 4, 6, 8, 10, 12].map(i => `<rect y="${i * 1.54}" width="30" height="1.54" fill="#b22234"/>`).join('') + '<rect width="13" height="10.8" fill="#3c3b6e"/>',
+  GB: '<rect width="30" height="20" fill="#012169"/><path d="M0 0l30 20M30 0L0 20" stroke="#fff" stroke-width="4"/><path d="M0 0l30 20M30 0L0 20" stroke="#c8102e" stroke-width="1.6"/><path d="M15 0v20M0 10h30" stroke="#fff" stroke-width="6"/><path d="M15 0v20M0 10h30" stroke="#c8102e" stroke-width="3.6"/>',
+  AU: '<rect width="30" height="20" fill="#012169"/><path d="M0 0l15 10M15 0L0 10" stroke="#fff" stroke-width="2"/><path d="M7.5 0v10M0 5h15" stroke="#fff" stroke-width="3"/><path d="M7.5 0v10M0 5h15" stroke="#c8102e" stroke-width="1.6"/><circle cx="22" cy="14" r="1.2" fill="#fff"/><circle cx="25" cy="8" r="1" fill="#fff"/><circle cx="7.5" cy="15.5" r="1.6" fill="#fff"/>',
+  BR: '<rect width="30" height="20" fill="#009c3b"/><path d="M15 2.5l12 7.5-12 7.5L3 10z" fill="#ffdf00"/><circle cx="15" cy="10" r="4" fill="#002776"/>',
+  MX: '<rect width="10" height="20" fill="#006847"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ce1126"/><circle cx="15" cy="10" r="2" fill="#8c6a2c"/>',
+  RU: '<rect width="30" height="6.7" fill="#fff"/><rect y="6.7" width="30" height="6.6" fill="#0039a6"/><rect y="13.3" width="30" height="6.7" fill="#d52b1e"/>',
+  NG: '<rect width="10" height="20" fill="#008751"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#008751"/>',
+  NL: '<rect width="30" height="6.7" fill="#ae1c28"/><rect y="6.7" width="30" height="6.6" fill="#fff"/><rect y="13.3" width="30" height="6.7" fill="#21468b"/>',
+  FR: '<rect width="10" height="20" fill="#0055a4"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ef4135"/>',
+  TR: '<rect width="30" height="20" fill="#e30a17"/><circle cx="12" cy="10" r="5" fill="#fff"/><circle cx="13.3" cy="10" r="4" fill="#e30a17"/><path d="M17.5 10l3.8-1.3-2.3 3.2V8.1l2.3 3.2z" fill="#fff"/>',
+};
+export function flag(id, cls = '') {
+  return `<svg class="flag ${cls}" viewBox="0 0 30 20" aria-hidden="true">${F[id] || F.ID}</svg>`;
+}

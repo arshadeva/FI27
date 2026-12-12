@@ -11,6 +11,11 @@ Game fighter 3D **offline** untuk Android (landscape 16:9). Dibuat dengan Three.
 - **Save / Load**: 3 slot, autosave setelah tiap pertarungan karir, simpan manual dari menu karir.
 - Wasit 3D (hitungan knockdown), juri (keputusan angka), knockdown / KO / TKO, kombo, stamina, blok, hindar, serangan spesial.
 - Penonton 3D yang bersorak, suara penonton dinamis, bel ronde, peluit wasit, suara wasit (TTS jika tersedia).
+- **Pra-tanding sinematik**: konferensi pers (pilih jawaban: Hormat / Percaya Diri / Provokasi), timbang badan sambil pose dengan timbangan digital, walk-in masuk ring lewat lorong penonton, face off, dan perkenalan wasit.
+- **Timer ronde** (m:ss, peringatan 10 detik terakhir). Saat waktu habis petarung kembali ke sudut, duduk dan **dipijat pelatih**, lalu pilih taktik ronde berikutnya.
+- **Pelatih di sisi ring** memberi instruksi selama ronde; **statistik & log pertandingan sementara** (tombol statistik / jeda / panel sudut).
+- **Upacara juara**: wasit mengangkat tangan pemenang, juara mengangkat sabuk dengan konfeti (pertarungan gelar).
+- **Render HD 720p / 1080p** (Pengaturan > Resolusi Render), model karakter halus dengan pencahayaan lingkungan (PBR), semua ikon & bendera berupa **SVG**, tombol sentuh lebih besar & responsif (joystick mengambang, getar singkat).
 - Kamera samping yang stabil (tidak bikin pusing), guncangan kamera bisa dimatikan, grafis Rendah/Sedang/Tinggi + penyesuaian performa otomatis.
 
 ## Kontrol

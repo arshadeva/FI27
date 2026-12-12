@@ -95,8 +95,13 @@ export function buildArena(type = 'pro', o = {}) {
     }
   }
   // tangga
-  const steps = new THREE.Mesh(new THREE.BoxGeometry(1.0, E, 0.8), M('#333'));
-  steps.position.set(P - 0.3, -E / 2 - 0.12, P + 0.9); ring.add(steps);
+  for (const sg of [1, -1]) {
+    for (let k = 0; k < 3; k++) {
+      const hh = E * (k + 1) / 3;
+      const st = new THREE.Mesh(new THREE.BoxGeometry(1.0, hh, 0.3), M('#2a2a2a', 0.7));
+      st.position.set(sg * (P - 0.3), -0.12 - E + hh / 2, sg * (P + 0.45 + (2 - k) * 0.3)); st.receiveShadow = true; ring.add(st);
+    }
+  }
 
   // ----- lantai & lingkungan
   const floorY = -E - 0.12;
@@ -108,7 +113,7 @@ export function buildArena(type = 'pro', o = {}) {
   if (crowd) { group.add(crowd.group); updaters.push(crowd.update); }
 
   return {
-    group, R, floorY, bg: new THREE.Color(V.bg), fog: V.fog, venue: V,
+    group, R, P, floorY, bg: new THREE.Color(V.bg), fog: V.fog, venue: V, type,
     update(dt, excite = 0.3) { for (const u of updaters) u(dt, excite); },
     dispose() {
       group.traverse(o => { if (o.geometry) o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []); ms.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); });
@@ -200,6 +205,32 @@ function buildEnvironment(type, V, fy, R, updaters) {
     hall.position.y = fy + 13; g.add(hall);
     const roof = new THREE.Mesh(new THREE.CircleGeometry(34, 24), M(isGor ? '#8d8a80' : '#050508', 1, { side: THREE.DoubleSide }));
     roof.rotation.x = Math.PI / 2; roof.position.y = fy + 26; g.add(roof);
+    // tribun bertingkat dengan lorong masuk
+    const standM = M(isGor ? '#8a8578' : (V.neon ? '#1a0b26' : '#16161c'), 0.9);
+    for (let side = 0; side < 4; side++) for (let row = 0; row < 9; row++) {
+      const d = R + 4.2 + row * 1.15, span = d + 2.6, hh = row * 0.55 + 0.1;
+      const segs = side < 2 ? [[-span, (side === 0 ? -AISLE_X : AISLE_X) - 1.3], [(side === 0 ? -AISLE_X : AISLE_X) + 1.3, span]] : [[-span, span]];
+      for (const [a, b] of segs) {
+        const len = b - a; if (len <= 0.1) continue;
+        const st = new THREE.Mesh(new THREE.BoxGeometry(side < 2 ? len : 1.15, hh, side < 2 ? 1.15 : len), standM);
+        const c = (a + b) / 2;
+        if (side === 0) st.position.set(c, fy + hh / 2, -d); else if (side === 1) st.position.set(c, fy + hh / 2, d);
+        else if (side === 2) st.position.set(-d, fy + hh / 2, c); else st.position.set(d, fy + hh / 2, c);
+        st.receiveShadow = true; g.add(st);
+      }
+    }
+    // karpet & gerbang masuk
+    for (const sg of [1, -1]) {
+      const carpet = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 15), M(sg > 0 ? '#8a0c16' : '#0c2a8a', 0.9));
+      carpet.rotation.x = -Math.PI / 2; carpet.position.set(sg * AISLE_X, fy + 0.012, sg * (R + 8.5)); carpet.receiveShadow = true; g.add(carpet);
+      const gateZ = sg * (R + 15.5);
+      const pil = M('#222', 0.4, { metalness: 0.6 });
+      for (const px of [-1.4, 1.4]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.2, 0.4), pil); pl.position.set(sg * AISLE_X + px, fy + 2.1, gateZ); g.add(pl); }
+      const top = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.9, 0.3), new THREE.MeshBasicMaterial({ map: textTexture(['FI27', sg > 0 ? 'SUDUT MERAH' : 'SUDUT BIRU'], 512, 128, { bg: sg > 0 ? ['#5a0008', '#c8102e', '#5a0008'] : ['#00104a', '#1f4fd1', '#00104a'], colors: ['#fff', '#ffd24a'] }) }));
+      top.position.set(sg * AISLE_X, fy + 4.4, gateZ); top.rotation.y = sg > 0 ? Math.PI : 0; g.add(top);
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.8), new THREE.MeshBasicMaterial({ color: sg > 0 ? '#ff4a3a' : '#4a7aff', transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+      glow.position.set(sg * AISLE_X, fy + 1.9, gateZ + sg * 0.15); glow.rotation.y = sg > 0 ? Math.PI : 0; g.add(glow);
+    }
     if (isGor) {
       // lampu neon panjang
       for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) {
@@ -253,8 +284,11 @@ function buildEnvironment(type, V, fy, R, updaters) {
       const led = textTexture(['FI27 • FIGHTER INDONESIA 27 • BY OSCAR MANDALA • '], 2048, 96, { bg: V.neon ? '#14001f' : '#05050a', fg: V.neon ? '#ff6af0' : '#ffd24a', size: 0.75, italic: true });
       led.wrapS = THREE.RepeatWrapping; led.repeat.x = 2;
       const ledM = new THREE.MeshBasicMaterial({ map: led });
-      const ledBand = new THREE.Mesh(new THREE.CylinderGeometry(7.6, 7.6, 0.8, 32, 1, true), ledM);
-      ledBand.position.y = fy + 0.4; g.add(ledBand);
+      const a0 = Math.atan2(AISLE_X, Math.sqrt(7.6 * 7.6 - AISLE_X * AISLE_X));
+      for (const st of [a0 + 0.22, a0 + Math.PI + 0.22]) {
+        const ledBand = new THREE.Mesh(new THREE.CylinderGeometry(7.6, 7.6, 0.8, 24, 1, true, st, Math.PI - 0.44), ledM);
+        ledBand.position.y = fy + 0.4; g.add(ledBand);
+      }
       updaters.push(dt => { led.offset.x -= dt * 0.05; });
       if (V.flags) {
         const ids = V.gold ? ['ID', 'US', 'GB', 'BR', 'JP', 'TH', 'RU', 'MX'] : ['ID', 'MY', 'TH', 'PH', 'JP', 'KR', 'VN', 'CN'];
@@ -308,6 +342,11 @@ export function flagTexture(id) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
+export const AISLE_X = 3.65;
+function inAisle(x, z, R) {
+  return (z > R + 0.8 && Math.abs(x - AISLE_X) < 1.5) || (z < -(R + 0.8) && Math.abs(x + AISLE_X) < 1.5);
+}
+
 function buildCrowd(V, fy, R, scale) {
   let n = Math.round(V.crowd * scale * (GFX.quality === 'low' ? 0.5 : GFX.quality === 'medium' ? 0.75 : 1));
   if (n <= 0) return null;
@@ -324,18 +363,21 @@ function buildCrowd(V, fy, R, scale) {
   const skins = ['#e6b98f', '#c68a5c', '#b07446', '#965e38', '#d9a274', '#7a4a2a'];
   const col = new THREE.Color();
   for (let i = 0; i < n; i++) {
-    let x, y, z;
-    if (V.standing) {
-      const a = Math.random() * Math.PI * 2, d = R + 2.4 + Math.pow(Math.random(), 0.7) * 5;
-      x = Math.cos(a) * d; z = Math.sin(a) * d; y = fy;
-      if (Math.abs(x) < R + 2 && Math.abs(z) < R + 2) { x *= 1.4; z *= 1.4; }
-    } else {
-      // tribun bertingkat
-      const side = i % 4, row = Math.floor(Math.random() * 9), along = (Math.random() * 2 - 1);
-      const d = R + 4.2 + row * 1.15, span = d + 2;
-      y = fy + row * 0.55 + 0.1;
-      if (side === 0) { x = along * span; z = -d; } else if (side === 1) { x = along * span; z = d; } else if (side === 2) { x = -d; z = along * span; } else { x = d; z = along * span; }
-    }
+    let x, y, z, tries = 0;
+    do {
+      if (V.standing) {
+        const a = Math.random() * Math.PI * 2, d = R + 2.4 + Math.pow(Math.random(), 0.7) * 5;
+        x = Math.cos(a) * d; z = Math.sin(a) * d; y = fy;
+        if (Math.abs(x) < R + 2 && Math.abs(z) < R + 2) { x *= 1.4; z *= 1.4; }
+      } else {
+        // tribun bertingkat
+        const side = i % 4, row = Math.floor(Math.random() * 9), along = (Math.random() * 2 - 1);
+        const d = R + 4.2 + row * 1.15, span = d + 2;
+        y = fy + row * 0.55 + 0.1;
+        if (side === 0) { x = along * span; z = -d; } else if (side === 1) { x = along * span; z = d; } else if (side === 2) { x = -d; z = along * span; } else { x = d; z = along * span; }
+      }
+      tries++;
+    } while (tries < 20 && inAisle(x, z, R));
     const p = { x, y, z, ph: Math.random() * 10, sp: 3 + Math.random() * 4, amp: 0.03 + Math.random() * 0.06, fan: Math.random() < 0.35, rot: Math.atan2(-x, -z), h: 0.9 + Math.random() * 0.2 };
     people.push(p);
     bodies.setColorAt(i, col.set(shirts[i % shirts.length]));

@@ -212,3 +212,116 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#fff;font
 .evt .pr{color:#ffd24a;font-weight:900}
 .evt.neon{border-color:rgba(190,60,255,.5);background:linear-gradient(160deg,rgba(60,10,90,.9),rgba(15,5,30,.95))}
 .evt.lock{opacity:.4;pointer-events:none}
+
+/* ===== v1.1: ikon SVG, sinematik, sudut, statistik ===== */
+.ico{width:1.25em;height:1.25em;display:inline-block;vertical-align:-.22em;flex:none}
+.flag{width:1.5em;height:1em;display:inline-block;vertical-align:-.12em;border-radius:.12em;box-shadow:0 0 0 1px rgba(255,255,255,.25);flex:none}
+.mbtn .ic .ico{width:1.3em;height:1.3em}
+.card .big .ico{width:1.6em;height:1.6em}
+.back .ico,.btn .ico{width:1.1em;height:1.1em;vertical-align:-.18em}
+.arr .ico{width:1.2em;height:1.2em}
+/* responsif: tanpa delay, umpan balik instan */
+button,.btn,.mbtn,.card,.slot,.evt,.tab,.arr,.tac,.ch,[data-a]{touch-action:manipulation;cursor:pointer}
+.btn:active,.back:active,.arr:active,.tab:active,.tac:active,.ch:active{transform:scale(.94);filter:brightness(1.35)}
+.mbtn,.btn,.card,.evt{transition:transform .06s,background .1s,filter .06s}
+.opts,.list,.train,.slots,.grid2,.cscroll,.mtext{touch-action:pan-y}
+input.txt{touch-action:auto;user-select:text;-webkit-user-select:text}
+
+/* letterbox sinematik */
+#cine{position:absolute;inset:0;pointer-events:none}
+#cine:before,#cine:after{content:"";position:absolute;left:0;right:0;height:0;background:#000;transition:height .5s ease}
+#cine:before{top:0}#cine:after{bottom:0}
+#cine.on:before,#cine.on:after{height:9%}
+#caption{position:absolute;left:50%;bottom:11%;transform:translateX(-50%);max-width:74%;text-align:center;pointer-events:none;opacity:0;transition:opacity .25s}
+#caption.on{opacity:1;animation:capIn .35s ease}
+#caption b{display:inline-block;background:#e31b23;padding:.15em .7em;font-style:italic;font-weight:900;letter-spacing:.05em;margin-bottom:.35em;font-size:.85em;text-transform:uppercase}
+#caption span{display:block;font-size:1.25em;font-weight:700;text-shadow:0 2px 6px #000,0 0 2px #000;line-height:1.35}
+@keyframes capIn{from{opacity:0;transform:translate(-50%,.5em)}to{opacity:1;transform:translate(-50%,0)}}
+#skipBtn{position:absolute;right:1.2em;top:1.1em;z-index:5;display:flex;align-items:center;gap:.4em;padding:.55em 1.1em;border-radius:2em;background:rgba(0,0,0,.55);border:2px solid rgba(255,255,255,.45);color:#fff;font:inherit;font-weight:900;letter-spacing:.12em;font-size:.85em;pointer-events:auto;touch-action:manipulation}
+#skipBtn svg{width:1.2em;height:1.2em}
+#skipBtn:active{transform:scale(.93);background:#e31b23}
+#choice{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);width:62%;display:none;flex-direction:column;gap:.5em;pointer-events:auto;z-index:4}
+#choice.on{display:flex;animation:fadein .3s}
+#choice .ch-t{text-align:center;font-weight:900;font-style:italic;letter-spacing:.12em;color:#ffd24a;text-shadow:0 2px 6px #000}
+#choice .ch{display:flex;align-items:center;gap:.9em;text-align:left;padding:.7em 1.1em;border:2px solid rgba(255,255,255,.3);border-radius:.5em;background:rgba(10,10,18,.82);color:#fff;font:inherit}
+#choice .ch .ico{width:1.8em;height:1.8em;color:#ffd24a}
+#choice .ch b{display:block;font-size:1.05em}
+#choice .ch small{opacity:.75;font-size:.82em}
+#choice .ch:active{background:#e31b23;border-color:#fff}
+
+/* HUD tambahan */
+.clock.warn{border-color:#ff3b3b;background:rgba(160,10,20,.7);animation:warnP .5s infinite alternate}
+@keyframes warnP{to{box-shadow:0 0 1em #ff3b3b}}
+.pausebtn{display:flex;align-items:center;justify-content:center;touch-action:manipulation}
+.pausebtn .ico{width:1.3em;height:1.3em}
+.pausebtn.statbtn{left:calc(50% + 3em)}
+.pausebtn:not(.statbtn){left:calc(50% - 1.4em)}
+.pausebtn:active{background:#e31b23}
+.coachb{position:absolute;left:1.2em;top:7.2em;display:flex;gap:.6em;align-items:center;max-width:34%;padding:.5em .9em .5em .6em;background:rgba(10,10,20,.78);border-left:.25em solid #ffd24a;border-radius:0 .5em .5em 0;opacity:0;transform:translateX(-1em);transition:opacity .25s,transform .25s;pointer-events:none}
+.coachb.on{opacity:1;transform:none}
+.coachb .ico{width:2em;height:2em;color:#ffd24a}
+.coachb small{display:block;font-size:.65em;font-weight:900;letter-spacing:.2em;color:#ffd24a}
+.coachb span{font-weight:700;font-size:.92em}
+.feed{position:absolute;right:1.2em;top:7.2em;width:32%;display:flex;flex-direction:column;align-items:flex-end;gap:.25em;pointer-events:none}
+.feed div{background:rgba(0,0,0,.6);padding:.25em .7em;border-radius:.3em;font-size:.78em;font-weight:700;border-right:.2em solid #e31b23;animation:fadein .25s;transition:opacity .6s}
+.feed div.out{opacity:0}
+
+/* kontrol */
+.joybase{transition:opacity .15s}
+.joybase.act{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.5)}
+.ab{touch-action:none;transition:transform .05s,background .05s;gap:.1em}
+.ab .ico{width:2.1em;height:2.1em}
+.ab.big{font-size:.9em;background:rgba(150,15,22,.45)}
+.ab.big .ico{width:2.4em;height:2.4em}
+
+/* modal lebar + statistik */
+.modal{z-index:6}
+.modal .panel.wide{width:78%;max-width:78%;max-height:92%;display:flex;flex-direction:column}
+.mtext{line-height:1.5;margin-bottom:1em;overflow-y:auto;min-height:0}
+.modal h2 .ico{width:1em;height:1em;vertical-align:-.1em}
+.pinfo{font-weight:800;margin-bottom:.6em;opacity:.9}
+.pstats{display:grid;grid-template-columns:1.2fr 1fr;gap:1em;text-align:left;margin-top:.6em}
+.logh,.ch2{font-weight:900;font-style:italic;letter-spacing:.08em;color:#ffd24a;margin:.2em 0 .4em;font-size:.85em}
+.stt{width:100%;border-collapse:collapse;font-size:.82em}
+.stt th{font-weight:900;padding:.2em;font-size:.95em}
+.stt th:first-child{text-align:left;color:#ff6b6b}.stt th:last-child{text-align:right;color:#6bb8ff}
+.stt td{padding:.22em .3em;border-bottom:1px solid rgba(255,255,255,.07)}
+.stt td.a{text-align:left;font-weight:800;width:18%}
+.stt td.b{text-align:right;font-weight:800;width:18%}
+.stt td.lead{color:#ffd24a}
+.stt td.lb{text-align:center;opacity:.85;font-size:.9em}
+.cmp{display:flex;height:.25em;margin-top:.15em;background:rgba(255,255,255,.08)}
+.cmp i{background:#e31b23}.cmp b{background:#1f6fe0;margin-left:auto}
+.logi{font-size:.8em;padding:.25em 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.logi span{display:inline-block;min-width:4.2em;color:#ffd24a;font-weight:800;margin-right:.4em}
+
+/* panel sudut antar ronde */
+.corner{position:absolute;inset:0;display:flex;gap:1em;padding:4.2em 1.4em 1.4em;pointer-events:none;z-index:4}
+.corner>*{pointer-events:auto;animation:fadein .35s}
+.cpanel{flex:1.25;padding:1em 1.2em;display:flex;flex-direction:column;min-height:0;background:rgba(8,8,14,.86)}
+.cside{width:32%;padding:1em;display:flex;flex-direction:column;gap:.5em;background:rgba(8,8,14,.86)}
+.ch1{font-weight:900;font-style:italic;letter-spacing:.06em;font-size:1.05em}
+.ch1 .ico{color:#ffd24a}
+.ctip{margin:.5em 0;padding:.5em .8em;background:rgba(255,210,74,.1);border-left:.25em solid #ffd24a;font-style:italic;font-weight:600;font-size:.92em;line-height:1.45}
+.cscroll{overflow-y:auto;min-height:0;flex:1;padding-right:.3em}
+.tac{display:flex;align-items:center;gap:.7em;text-align:left;padding:.55em .8em;border:2px solid rgba(255,255,255,.18);border-radius:.45em;background:rgba(255,255,255,.05);color:#fff;font:inherit}
+.tac .ico{width:1.7em;height:1.7em}
+.tac b{display:block}.tac small{font-size:.72em;opacity:.7}
+.tac.on{border-color:#ffd24a;background:rgba(255,210,74,.16)}
+.tac.on .ico{color:#ffd24a}
+.cbar{display:flex;justify-content:space-between;font-size:.85em;margin-top:auto;padding:.3em 0}
+.cbar b{color:#ffd24a}
+.cgo{width:100%;font-size:1.05em;padding:.75em}
+.cgo span{display:inline-block;min-width:1.6em;margin-left:.3em;padding:.05em .35em;border-radius:1em;background:rgba(0,0,0,.35)}
+
+/* VS intro */
+.vsbig{z-index:3}
+.vsev{position:absolute;top:12%;left:0;right:0;text-align:center;font-weight:900;letter-spacing:.35em;color:#ffd24a;font-size:.95em;text-shadow:0 2px 8px #000}
+.vstr{position:absolute;bottom:14%;left:0;right:0;text-align:center;font-style:italic;font-weight:700;font-size:1.05em;text-shadow:0 2px 6px #000}
+.vsbig .rec .flag{margin:0 .2em}
+.hub .nm .flag,.slot .nm .flag{width:1.6em;height:1.07em}
+.corner{justify-content:space-between;padding:4.4em 1em 1em}
+.cpanel{flex:none;width:39%;font-size:.88em;background:rgba(8,8,14,.8)}
+.cside{width:25%;font-size:.9em;background:rgba(8,8,14,.8)}
+.cside .tac small{display:none}
+#caption span{display:inline-block;background:rgba(0,0,0,.5);padding:.2em .7em;border-radius:.3em}

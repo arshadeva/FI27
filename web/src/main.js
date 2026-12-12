@@ -4,22 +4,25 @@ import { audio } from './audio.js';
 import { buildFighter, Animator, GFX, clearMatCache } from './fighter.js';
 import { buildArena } from './arena.js';
 import { Fight } from './fight.js';
-import { UI, Controls, esc } from './ui.js';
+import { UI, Controls, esc, statsTable, logList } from './ui.js';
+import { icon, flag } from './icons.js';
+import { PressConference, WeighIn } from './cinematics.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   COUNTRIES, countryById, STYLES, styleById, HAIR, BEARD, SKINS, HAIRCOL, KITCOL, TIERS, BYON_EVENTS, BYON_CHATS,
   Save, SLOTS, loadSettings, saveSettings, newCareer, buildLadder, generateOpponent, makeStats, overall, formatRp,
   randomAppearance, pick, rand, clamp,
 } from './data.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const STAT_NAMES = { power: 'Kekuatan', speed: 'Kecepatan', stamina: 'Stamina', defense: 'Pertahanan', chin: 'Daya Tahan', technique: 'Teknik' };
 const TRAIN = [
-  { k: 'power', name: 'Angkat Beban', ic: '🏋️', d: 'Pukulan & tendangan makin keras.' },
-  { k: 'speed', name: 'Skipping & Sprint', ic: '⚡', d: 'Serangan lebih cepat, gerak lincah.' },
-  { k: 'stamina', name: 'Lari Pagi', ic: '🏃', d: 'Stamina pulih lebih cepat.' },
-  { k: 'defense', name: 'Sparring Bertahan', ic: '🛡️', d: 'Blok lebih kuat & AI lebih sulit tembus.' },
-  { k: 'chin', name: 'Latihan Leher & Core', ic: '🧱', d: 'Darah lebih banyak, susah di-KO.' },
-  { k: 'technique', name: 'Drill Teknik', ic: '🎯', d: 'Peluang pukulan telak (kritikal).' },
+  { k: 'power', name: 'Angkat Beban', ic: 'dumbbell', d: 'Pukulan & tendangan makin keras.' },
+  { k: 'speed', name: 'Skipping & Sprint', ic: 'bolt', d: 'Serangan lebih cepat, gerak lincah.' },
+  { k: 'stamina', name: 'Lari Pagi', ic: 'walk', d: 'Stamina pulih lebih cepat.' },
+  { k: 'defense', name: 'Sparring Bertahan', ic: 'shield', d: 'Blok lebih kuat & AI lebih sulit tembus.' },
+  { k: 'chin', name: 'Latihan Leher & Core', ic: 'heart', d: 'Darah lebih banyak, susah di-KO.' },
+  { k: 'technique', name: 'Drill Teknik', ic: 'star', d: 'Peluang pukulan telak (kritikal).' },
 ];
 
 // ======== Scene menu (latar 3D) ========
@@ -27,6 +30,7 @@ class MenuScene {
   constructor(game) {
     this.game = game;
     this.scene = new THREE.Scene();
+    this.scene.environment = game.envMap || null;
     this.venue = null;
     this.view = 'title';
     this.t = 0; this.yaw = 0; this.dragYaw = 0;
@@ -98,6 +102,12 @@ class Game {
     this.renderer.shadowMap.enabled = GFX.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 160);
+    try {
+      const pm = new THREE.PMREMGenerator(this.renderer);
+      this.envMap = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      pm.dispose();
+    } catch (e) { console.warn('envmap', e); this.envMap = null; }
+    this.cut = null;
     this.ui = new UI(this);
     this.controls = new Controls(this);
     this.menu = new MenuScene(this);
@@ -108,7 +118,7 @@ class Game {
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { if (this.fight && !this.paused) this.pause(); if (audio.ctx) audio.ctx.suspend(); }
+      if (document.hidden) { if (this.fight && !this.paused && this.fight.phase === 'fight') this.pause(); if (audio.ctx) audio.ctx.suspend(); }
       else if (audio.ctx) audio.ctx.resume();
     });
     // aktifkan audio setelah sentuhan pertama
@@ -128,7 +138,8 @@ class Game {
       q = (cores <= 4 || mem <= 3) ? 'medium' : 'high';
     }
     GFX.quality = q; GFX.shadows = q !== 'low';
-    this.pixelCap = q === 'high' ? 2 : q === 'medium' ? 1.5 : 1;
+    const r = this.settings.res || 'auto';
+    this.targetH = r === '1080p' ? 1080 : r === '720p' ? 720 : (q === 'high' ? 1080 : 720);
   }
   applyAudio() {
     const s = this.settings;
@@ -144,7 +155,10 @@ class Game {
     const st = this.stage.style;
     st.width = w + 'px'; st.height = h + 'px'; st.left = Math.round((W - w) / 2) + 'px'; st.top = Math.round((H - h) / 2) + 'px';
     st.fontSize = (h / 720 * 16) + 'px';
-    const pr = Math.min(window.devicePixelRatio || 1, this.pixelCap * (this.dynScale || 1));
+    // resolusi render: 720p / 1080p (tidak pernah di bawah 720p kecuali layar asli lebih kecil)
+    const native = h * (window.devicePixelRatio || 1);
+    const want = Math.min(native, Math.max(720, this.targetH * (this.dynScale || 1)));
+    const pr = Math.max(0.5, want / h);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
@@ -170,11 +184,14 @@ class Game {
     this.fps.t += dt; this.fps.n++;
     if (this.fps.t > 2) {
       const fps = this.fps.n / this.fps.t; this.fps.t = 0; this.fps.n = 0;
-      if (fps < 40 && (this.dynScale || 1) > 0.6) { this.fps.low++; if (this.fps.low >= 2) { this.dynScale = (this.dynScale || 1) * 0.8; this.fps.low = 0; this.resize(); } }
+      if (fps < 40 && (this.dynScale || 1) > 0.7) { this.fps.low++; if (this.fps.low >= 2) { this.dynScale = (this.dynScale || 1) * 0.8; this.fps.low = 0; this.resize(); } }
       else this.fps.low = 0;
     }
     try {
-      if (this.fight) {
+      if (this.cut) {
+        this.cut.update(dt);
+        if (this.cut) this.renderer.render(this.cut.scene, this.camera);
+      } else if (this.fight) {
         if (!this.paused) {
           this.fight.input(this.controls.state);
           this.fight.update(dt);
@@ -193,7 +210,10 @@ class Game {
 
   back() {
     if (this.ui.closeModal()) return true;
-    if (this.fight) { if (this.fight.phase === 'intro') { this.fight.skipIntro(); return true; } if (!this.paused) this.pause(); else this.resume(); return true; }
+    const sk = document.getElementById('skipBtn');
+    if ((this.cut || this.fight) && sk && sk.style.display !== 'none' && sk.onclick) { sk.onclick(); return true; }
+    if (this.cut) return true;
+    if (this.fight) { if (!this.paused) this.pause(); else this.resume(); return true; }
     if (this.backFn) { this.backFn(); return true; }
     this.confirmExit();
     return true;
@@ -220,14 +240,14 @@ class Game {
           <div class="title-sub">FIGHTER INDONESIA 27</div>
           <div class="title-by">by Oscar Mandala</div>
           <div class="menu-list">
-            ${last ? `<button class="mbtn" data-a="continue"><span class="ic">▶</span><span>Lanjutkan<small>Slot ${last} • ${esc(Save.load(last).fighter.name)}</small></span></button>` : ''}
-            <button class="mbtn" data-a="new"><span class="ic">✚</span><span>New Game<small>Mode Karir: dari Tarkam sampai Legenda Dunia</small></span></button>
-            <button class="mbtn ${any ? '' : 'dis'}" data-a="load"><span class="ic">📂</span><span>Load Data<small>Muat karir yang tersimpan</small></span></button>
-            <button class="mbtn" data-a="byon"><span class="ic">🔥</span><span>Mode Nyali Combat<small>Tarung showbiz ala BYON</small></span></button>
-            <button class="mbtn" data-a="quick"><span class="ic">⚔</span><span>Tarung Cepat<small>Pertarungan bebas tanpa karir</small></span></button>
-            <button class="mbtn" data-a="settings"><span class="ic">⚙</span><span>Pengaturan</span></button>
-            <button class="mbtn" data-a="credits"><span class="ic">ℹ</span><span>Cara Main & Kredit</span></button>
-            <button class="mbtn" data-a="exit"><span class="ic">⏻</span><span>Keluar</span></button>
+            ${last ? `<button class="mbtn" data-a="continue"><span class="ic">${icon('play')}</span><span>Lanjutkan<small>Slot ${last} • ${esc(Save.load(last).fighter.name)}</small></span></button>` : ''}
+            <button class="mbtn" data-a="new"><span class="ic">${icon('plus')}</span><span>New Game<small>Mode Karir: dari Tarkam sampai Legenda Dunia</small></span></button>
+            <button class="mbtn ${any ? '' : 'dis'}" data-a="load"><span class="ic">${icon('folder')}</span><span>Load Data<small>Muat karir yang tersimpan</small></span></button>
+            <button class="mbtn" data-a="byon"><span class="ic">${icon('fire')}</span><span>Mode Nyali Combat<small>Tarung showbiz ala BYON</small></span></button>
+            <button class="mbtn" data-a="quick"><span class="ic">${icon('swords')}</span><span>Tarung Cepat<small>Pertarungan bebas tanpa karir</small></span></button>
+            <button class="mbtn" data-a="settings"><span class="ic">${icon('gear')}</span><span>Pengaturan</span></button>
+            <button class="mbtn" data-a="credits"><span class="ic">${icon('info')}</span><span>Cara Main & Kredit</span></button>
+            <button class="mbtn" data-a="exit"><span class="ic">${icon('power')}</span><span>Keluar</span></button>
           </div>
         </div>
         <div class="ver">v${VERSION} • FI27 by Oscar Mandala</div>
@@ -249,17 +269,17 @@ class Game {
     const list = Save.list();
     const cards = list.map((s, i) => {
       const n = i + 1;
-      if (!s) return `<div class="panel slot empty" data-a="pick" data-n="${n}"><div class="sn">SLOT ${n}</div><div style="font-size:2.4em">＋</div><div>${mode === 'new' ? 'Slot Kosong - Buat Petarung' : 'Kosong'}</div></div>`;
+      if (!s) return `<div class="panel slot empty" data-a="pick" data-n="${n}"><div class="sn">SLOT ${n}</div><div style="font-size:2.4em">${icon('plus')}</div><div>${mode === 'new' ? 'Slot Kosong - Buat Petarung' : 'Kosong'}</div></div>`;
       const t = TIERS[s.tier]; const c = countryById(s.fighter.country);
       return `<div class="panel slot" data-a="pick" data-n="${n}">
         <div class="sn">SLOT ${n}</div>
-        <div class="nm">${c.flag} ${esc(s.fighter.name)}</div>
+        <div class="nm">${flag(c.id)} ${esc(s.fighter.name)}</div>
         <div class="info">"${esc(s.fighter.nick)}"<br>${esc(styleById(s.fighter.style).name)} • OVR ${overall(s.fighter.stats)}<br>Kelas: <b>${t.short}</b><br>Rekor: ${s.record.w}-${s.record.l} (${s.record.ko} KO)<br>Uang: ${formatRp(s.money)}<br><span style="opacity:.6">Minggu ${s.week} • ${new Date(s.savedAt).toLocaleString('id-ID')}</span></div>
         <div class="row"><button class="btn ghost" data-a="del" data-n="${n}" style="font-size:.75em">Hapus</button></div>
       </div>`;
     }).join('');
     this.ui.screen(`<div class="screen dimfull" style="flex-direction:column">
-      <div class="hdr"><button class="back" data-a="back">◀ Kembali</button><h1>${mode === 'new' ? 'New Game <b>• Pilih Slot</b>' : 'Load <b>Data</b>'}</h1></div>
+      <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>${mode === 'new' ? 'New Game <b>• Pilih Slot</b>' : 'Load <b>Data</b>'}</h1></div>
       <div class="slots">${cards}</div></div>`, {
       back: () => this.title(),
       pick: (d) => {
@@ -284,7 +304,7 @@ class Game {
   saveCareer(silent) {
     if (!this.career || !this.slot) return;
     const ok = Save.save(this.slot, this.career);
-    if (!silent) this.ui.toast(ok ? `✔ Tersimpan di slot ${this.slot}` : 'Gagal menyimpan!');
+    if (!silent) this.ui.toast(ok ? `Tersimpan di slot ${this.slot}` : 'Gagal menyimpan!');
   }
 
   // ======== BUAT PETARUNG ========
@@ -300,7 +320,7 @@ class Game {
   }
   renderCreator() {
     const d = this.draft, a = d.app, tab = this.creatorTab;
-    const sel = (key, label, val) => `<div class="opt"><label>${label}</label><div class="sel3"><button class="arr" data-a="prev" data-k="${key}">◀</button><div class="v">${val}</div><button class="arr" data-a="next" data-k="${key}">▶</button></div></div>`;
+    const sel = (key, label, val) => `<div class="opt"><label>${label}</label><div class="sel3"><button class="arr" data-a="prev" data-k="${key}">${icon('back')}</button><div class="v">${val}</div><button class="arr" data-a="next" data-k="${key}">${icon('next')}</button></div></div>`;
     const sw = (key, label, list, cur) => `<div class="opt"><label>${label}</label><div class="sw">${list.map(c => `<i data-a="color" data-k="${key}" data-c="${c}" class="${c === cur ? 'on' : ''}" style="background:${c}"></i>`).join('')}</div></div>`;
     let body = '';
     const st = styleById(d.style);
@@ -308,7 +328,7 @@ class Game {
     if (tab === 'id') {
       body = `<div class="opt"><label>Nama</label><input class="txt" id="fname" maxlength="18" placeholder="Nama petarung" value="${esc(d.name)}"></div>
         <div class="opt"><label>Julukan</label><input class="txt" id="fnick" maxlength="20" placeholder="contoh: Macan Kemayoran" value="${esc(d.nick)}"></div>
-        ${sel('country', 'Asal Negara', `${countryById(d.country).flag} ${countryById(d.country).name}`)}
+        ${sel('country', 'Asal Negara', `${flag(d.country)} ${countryById(d.country).name}`)}
         ${sel('style', 'Gaya Tarung', st.name)}
         <div style="font-size:.8em;opacity:.7;padding:.4em 0">${st.desc}</div>
         <div class="statmini">${Object.keys(STAT_NAMES).map(k => `<div><div class="statl"><span>${STAT_NAMES[k]}</span><span>${stats[k]}</span></div><div class="bar"><i style="width:${stats[k]}%"></i></div></div>`).join('')}</div>`;
@@ -323,13 +343,13 @@ class Game {
     const tabs = [['id', 'Identitas'], ['body', 'Tubuh'], ['hair', 'Rambut'], ['kit', 'Kostum']];
     this.ui.screen(`<div class="screen">
       <div id="drag" style="position:absolute;left:0;top:0;width:52%;height:100%"></div>
-      <div style="position:absolute;left:1.4em;top:1em"><button class="back" data-a="back">◀ Kembali</button></div>
-      <div style="position:absolute;left:1.6em;bottom:1.2em;font-size:.8em;opacity:.6">⟲ Geser untuk memutar karakter</div>
+      <div style="position:absolute;left:1.4em;top:1em"><button class="back" data-a="back">${icon('back')} Kembali</button></div>
+      <div style="position:absolute;left:1.6em;bottom:1.2em;font-size:.8em;opacity:.6">${icon('rotate')} Geser untuk memutar karakter</div>
       <div class="panel creator">
         <div class="hdr" style="padding:.8em 1em .2em"><h1 style="font-size:1.5em">Buat <b>Petarung</b></h1></div>
         <div class="tabs">${tabs.map(([k, n]) => `<button class="tab ${tab === k ? 'on' : ''}" data-a="tab" data-k="${k}">${n}</button>`).join('')}</div>
         <div class="opts">${body}</div>
-        <div class="foot"><button class="btn ghost" data-a="random">🎲 Acak</button><button class="btn gold" data-a="done">Mulai Karir ▶</button></div>
+        <div class="foot"><button class="btn ghost" data-a="random">${icon('dice')} Acak</button><button class="btn gold" data-a="done">Mulai Karir ${icon('next')}</button></div>
       </div></div>`, {
       back: () => this.slotSelect('new'),
       tab: (x) => { this.readNames(); this.creatorTab = x.k; this.renderCreator(); },
@@ -408,7 +428,7 @@ class Game {
     const cc = countryById(f.country);
     this.ui.screen(`<div class="hub screen">
       <div class="hubtop">
-        <div><div class="nm">${cc.flag} ${esc(f.name)}</div><div style="opacity:.75;font-size:.85em">"${esc(f.nick)}" • ${esc(styleById(f.style).name)} • OVR <b>${overall(f.stats)}</b></div></div>
+        <div><div class="nm">${flag(cc.id)} ${esc(f.name)}</div><div style="opacity:.75;font-size:.85em">"${esc(f.nick)}" • ${esc(styleById(f.style).name)} • OVR <b>${overall(f.stats)}</b></div></div>
         <span class="tag">${t.short}</span>
         <div class="money"><b>${formatRp(c.money)}</b><div style="font-size:.75em;opacity:.7">Minggu ${c.week} • Popularitas ${c.fame} • Slot ${this.slot}</div></div>
       </div>
@@ -418,22 +438,22 @@ class Game {
             <div style="font-weight:900;font-style:italic">REKOR KARIR</div>
             <div style="font-size:1.8em;font-weight:900">${c.record.w}<span style="opacity:.5">-</span>${c.record.l} <span style="font-size:.5em;opacity:.7">(${c.record.ko} KO)</span></div>
             <div class="tierline">${TIERS.map((x, i) => `<i class="${i < c.tier ? 'done' : i === c.tier ? 'cur' : ''}"></i>`).join('')}</div>
-            <div style="font-size:.75em;opacity:.7;margin-top:.3em">${c.titles.length ? '🏆 ' + c.titles.map(esc).join(', ') : 'Belum ada gelar'}</div>
+            <div style="font-size:.75em;opacity:.7;margin-top:.3em">${c.titles.length ? icon('trophy') + ' ' + c.titles.map(esc).join(', ') : 'Belum ada gelar'}</div>
           </div>
         </div>
         <div class="hubright" style="grid-template-columns:1fr 1fr 1fr">
           <div class="panel card next" data-a="fight" style="grid-column:1 / span 3">
-            <h3>${opp.champion ? '🏆 PERTARUNGAN GELAR' : 'PERTANDINGAN BERIKUTNYA'} • ${esc(t.name)}</h3>
-            <div class="vs"><div class="o">${oc.flag} ${esc(opp.name)}</div><span class="pill">"${esc(opp.nick)}"</span><span class="pill">${esc(styleById(opp.style).name)}</span><span class="pill">OVR ${overall(opp.stats)}</span><span class="pill">Rekor ${opp.record.w}-${opp.record.l}</span></div>
+            <h3>${opp.champion ? icon('belt') + ' PERTARUNGAN GELAR' : 'PERTANDINGAN BERIKUTNYA'} • ${esc(t.name)}</h3>
+            <div class="vs"><div class="o">${flag(oc.id)} ${esc(opp.name)}</div><span class="pill">"${esc(opp.nick)}"</span><span class="pill">${esc(styleById(opp.style).name)}</span><span class="pill">OVR ${overall(opp.stats)}</span><span class="pill">Rekor ${opp.record.w}-${opp.record.l}</span></div>
             <p style="opacity:.9">Bayaran: <b style="color:#ffd24a">${formatRp(purse)}</b> • ${t.rounds} ronde • Lawan ${idx + 1}/${c.ladder.length}${opp.result === 'L' ? ' • <b>Ajang balas dendam!</b>' : ''}</p>
-            <button class="btn gold" style="position:absolute;right:1em;bottom:1em">TARUNG ▶</button>
+            <button class="btn gold" style="position:absolute;right:1em;bottom:1em">TARUNG ${icon('next')}</button>
           </div>
-          <div class="panel card" data-a="train"><h3>Latihan</h3><p>Poin latihan: <b style="color:#ffd24a">${c.xp}</b><br>Tingkatkan atribut petarung.</p><div class="big">🏋️</div></div>
-          <div class="panel card" data-a="ladder"><h3>Peringkat</h3><p>Tangga lawan ${esc(t.short)}.<br>Kalahkan juaranya!</p><div class="big">📊</div></div>
-          <div class="panel card evt neon" data-a="byon" style="padding:1em"><h3>Nyali Combat</h3><p>Tarung showbiz bayaran besar!</p><div class="big">🔥</div></div>
-          <div class="panel card" data-a="profile"><h3>Profil</h3><p>Statistik & riwayat tarung.</p><div class="big">📋</div></div>
-          <div class="panel card" data-a="save"><h3>Simpan Data</h3><p>Simpan progres ke slot ${this.slot}.</p><div class="big">💾</div></div>
-          <div class="panel card" data-a="menu"><h3>Menu Utama</h3><p>Kembali ke judul.</p><div class="big">🏠</div></div>
+          <div class="panel card" data-a="train"><h3>Latihan</h3><p>Poin latihan: <b style="color:#ffd24a">${c.xp}</b><br>Tingkatkan atribut petarung.</p><div class="big">${icon('dumbbell')}</div></div>
+          <div class="panel card" data-a="ladder"><h3>Peringkat</h3><p>Tangga lawan ${esc(t.short)}.<br>Kalahkan juaranya!</p><div class="big">${icon('chart')}</div></div>
+          <div class="panel card evt neon" data-a="byon" style="padding:1em"><h3>Nyali Combat</h3><p>Tarung showbiz bayaran besar!</p><div class="big">${icon('fire')}</div></div>
+          <div class="panel card" data-a="profile"><h3>Profil</h3><p>Statistik & riwayat tarung.</p><div class="big">${icon('user')}</div></div>
+          <div class="panel card" data-a="save"><h3>Simpan Data</h3><p>Simpan progres ke slot ${this.slot}.</p><div class="big">${icon('save')}</div></div>
+          <div class="panel card" data-a="menu"><h3>Menu Utama</h3><p>Kembali ke judul.</p><div class="big">${icon('home')}</div></div>
         </div>
       </div></div>`, {
       fight: () => this.startCareerFight(opp, purse),
@@ -464,11 +484,11 @@ class Game {
     const campCost = Math.round(300000 * Math.pow(4, c.tier));
     const cost = v => 1 + Math.max(0, Math.floor((v - 45) / 15));
     this.ui.screen(`<div class="screen dimfull" style="flex-direction:column">
-      <div class="hdr"><button class="back" data-a="back">◀ Kembali</button><h1>Latihan <b>• Poin: ${c.xp}</b></h1><div class="sp"></div>
+      <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>Latihan <b>• Poin: ${c.xp}</b></h1><div class="sp"></div>
         <button class="btn gold" data-a="camp">Kamp Latihan +1 Poin (${formatRp(campCost)})</button></div>
       <div class="train">${TRAIN.map(t => {
         const v = f.stats[t.k], cst = cost(v);
-        return `<div class="panel tr"><h3>${t.ic} ${t.name}</h3><div style="font-size:.78em;opacity:.65">${STAT_NAMES[t.k]} — ${t.d}</div>
+        return `<div class="panel tr"><h3>${icon(t.ic)} ${t.name}</h3><div style="font-size:.78em;opacity:.65">${STAT_NAMES[t.k]} — ${t.d}</div>
           <div class="lvl">${v}</div><div class="bar"><i style="width:${v}%"></i></div>
           <button class="btn ${c.xp >= cst && v < 99 ? '' : 'dis'}" data-a="up" data-k="${t.k}">Latih (+2) • ${cst} poin</button></div>`;
       }).join('')}</div>
@@ -493,13 +513,13 @@ class Game {
     const next = this.nextOpponent();
     const rows = [...c.ladder].reverse().map(o => {
       const cc = countryById(o.country);
-      return `<div class="li ${o.result === 'W' ? 'done' : ''} ${o === next ? 'me' : ''}"><div class="r">${o.champion ? '👑' : '#' + o.rank}</div>
-        <div class="n">${cc.flag} ${esc(o.name)} <small>"${esc(o.nick)}" • ${esc(styleById(o.style).name)} • Rekor ${o.record.w}-${o.record.l}</small></div>
+      return `<div class="li ${o.result === 'W' ? 'done' : ''} ${o === next ? 'me' : ''}"><div class="r">${o.champion ? icon('belt') : '#' + o.rank}</div>
+        <div class="n">${flag(cc.id)} ${esc(o.name)} <small>"${esc(o.nick)}" • ${esc(styleById(o.style).name)} • Rekor ${o.record.w}-${o.record.l}</small></div>
         <div style="font-weight:900;width:4em;text-align:center">${overall(o.stats)}</div>
         <div class="st ${o.result === 'W' ? 'w' : o.result === 'L' ? 'l' : ''}">${o.result === 'W' ? 'MENANG' : o.result === 'L' ? 'KALAH' : o === next ? 'BERIKUTNYA' : '—'}</div></div>`;
     }).join('');
     this.ui.screen(`<div class="screen dimfull" style="flex-direction:column">
-      <div class="hdr"><button class="back" data-a="back">◀ Kembali</button><h1>${esc(t.name)} <b>• Peringkat</b></h1></div>
+      <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>${esc(t.name)} <b>• Peringkat</b></h1></div>
       <div style="padding:0 1.6em .6em;opacity:.75">${esc(t.desc)} Gelar: <b>${esc(t.title)}</b></div>
       <div class="list">${rows}</div></div>`, { back: () => this.hub() });
   }
@@ -509,12 +529,12 @@ class Game {
     this.backFn = () => this.hub();
     const hist = c.history.slice(-30).reverse().map(h => `<div class="li"><div class="r" style="font-size:.8em">M${h.week}</div><div class="n">${esc(h.opp)} <small>${esc(h.tier)}</small></div><div class="st ${h.win ? 'w' : 'l'}">${h.win ? 'MENANG' : 'KALAH'} • ${esc(h.method)}</div></div>`).join('') || '<div style="opacity:.6;padding:1em">Belum ada pertarungan.</div>';
     this.ui.screen(`<div class="screen dimfull" style="flex-direction:column">
-      <div class="hdr"><button class="back" data-a="back">◀ Kembali</button><h1>Profil <b>• ${esc(f.name)}</b></h1></div>
+      <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>Profil <b>• ${esc(f.name)}</b></h1></div>
       <div style="display:flex;gap:1.2em;padding:0 1.6em 1em;flex:1;min-height:0">
         <div class="panel" style="width:40%;padding:1em 1.2em">
           <div style="font-weight:900;font-style:italic;margin-bottom:.5em">ATRIBUT • OVR ${overall(f.stats)}</div>
           ${Object.keys(STAT_NAMES).map(k => `<div style="margin-bottom:.5em"><div class="statl"><span>${STAT_NAMES[k]}</span><span>${f.stats[k]}</span></div><div class="bar"><i style="width:${f.stats[k]}%"></i></div></div>`).join('')}
-          <div style="font-size:.85em;opacity:.8;margin-top:.6em;line-height:1.6">${countryById(f.country).flag} ${countryById(f.country).name} • ${f.app.height} cm • ${f.app.weight} kg<br>Gelar: ${c.titles.length ? c.titles.map(esc).join(', ') : '-'}<br>Total pendapatan: ${formatRp(c.earned || 0)}</div>
+          <div style="font-size:.85em;opacity:.8;margin-top:.6em;line-height:1.6">${flag(f.country)} ${countryById(f.country).name} • ${f.app.height} cm • ${f.app.weight} kg<br>Gelar: ${c.titles.length ? c.titles.map(esc).join(', ') : '-'}<br>Total pendapatan: ${formatRp(c.earned || 0)}</div>
         </div>
         <div class="list" style="padding:0">${hist}</div>
       </div></div>`, { back: () => this.hub() });
@@ -530,12 +550,12 @@ class Game {
     const cards = BYON_EVENTS.map(e => {
       const lock = fromCareer && tier < e.minTier;
       return `<div class="panel evt neon ${lock ? 'lock' : ''}" data-a="go" data-id="${e.id}">
-        <h3>🔥 ${esc(e.name)}</h3><div style="font-size:.85em;opacity:.8">${esc(e.desc)}</div>
+        <h3>${icon('fire')} ${esc(e.name)}</h3><div style="font-size:.85em;opacity:.8">${esc(e.desc)}</div>
         <div><span class="pill">Lawan OVR ±${e.rating}</span>${fromCareer ? `<span class="pill">+${e.fame} Popularitas</span>` : ''}</div>
-        <div class="pr">${lock ? '🔒 Terbuka di kelas ' + TIERS[e.minTier].short : (fromCareer ? 'Bayaran ' + formatRp(e.purse) : 'Main sekarang ▶')}</div></div>`;
+        <div class="pr">${lock ? icon('lock') + ' Terbuka di kelas ' + TIERS[e.minTier].short : (fromCareer ? 'Bayaran ' + formatRp(e.purse) : 'Main sekarang ' + icon('next'))}</div></div>`;
     }).join('');
     this.ui.screen(`<div class="screen dimfull" style="flex-direction:column;background:linear-gradient(160deg,rgba(30,5,50,.92),rgba(5,2,12,.92))">
-      <div class="hdr"><button class="back" data-a="back">◀ Kembali</button><h1 style="color:#ff6af0">Nyali <b style="color:#00d4ff">Combat</b></h1><div class="sp"></div><div style="opacity:.7;font-size:.85em;max-width:40%;text-align:right">Tarung showbiz ala BYON: bawa nyalimu, penonton penuh, lampu neon!</div></div>
+      <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1 style="color:#ff6af0">Nyali <b style="color:#00d4ff">Combat</b></h1><div class="sp"></div><div style="opacity:.7;font-size:.85em;max-width:40%;text-align:right">Tarung showbiz ala BYON: bawa nyalimu, penonton penuh, lampu neon!</div></div>
       <div class="grid2">${cards}</div></div>`, {
       back: () => fromCareer ? this.hub() : this.title(),
       go: (x) => {
@@ -558,6 +578,7 @@ class Game {
       player, opponent: opp, venue: 'showbiz', rounds: 3, roundTime: Math.min(this.settings.roundTime, 90), crowd: 0.95,
       difficulty: this.settings.difficulty, eventName: `NYALI COMBAT • ${e.name.toUpperCase()}`, trash: pick(BYON_CHATS),
       announce: `Nyali Combat! ${e.name}!`,
+      title: e.id === 'b5' || e.id === 'b4' ? `Sabuk ${e.name}` : null,
       onEnd: (res) => {
         if (fromCareer) {
           const c = this.career;
@@ -570,7 +591,7 @@ class Game {
       },
       after: () => fromCareer ? this.hub() : this.byonScreen(false),
     };
-    this.startFight(cfg);
+    this.preFight(cfg, fromCareer);
   }
 
   careerFighterData() {
@@ -583,16 +604,16 @@ class Game {
     this.backFn = () => this.title();
     const q = this.quick = this.quick || { venue: 'pro', diff: this.settings.difficulty, rounds: 3, who: Save.last() ? 'save' : 'random', oppStyle: 'acak' };
     const venues = [['tarkam', 'Lapangan Tarkam'], ['gor', 'GOR Kota'], ['pro', 'Arena Pro'], ['intl', 'Arena Asia'], ['world', 'Stadion Dunia'], ['showbiz', 'Panggung Nyali Combat']];
-    const sel = (key, label, val) => `<div class="opt"><label>${label}</label><div class="sel3"><button class="arr" data-a="step" data-k="${key}" data-d="-1">◀</button><div class="v">${val}</div><button class="arr" data-a="step" data-k="${key}" data-d="1">▶</button></div></div>`;
+    const sel = (key, label, val) => `<div class="opt"><label>${label}</label><div class="sel3"><button class="arr" data-a="step" data-k="${key}" data-d="-1">${icon('back')}</button><div class="v">${val}</div><button class="arr" data-a="step" data-k="${key}" data-d="1">${icon('next')}</button></div></div>`;
     this.ui.screen(`<div class="screen dimfull" style="flex-direction:column">
-      <div class="hdr"><button class="back" data-a="back">◀ Kembali</button><h1>Tarung <b>Cepat</b></h1></div>
+      <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>Tarung <b>Cepat</b></h1></div>
       <div class="panel" style="margin:0 auto;width:60%;padding:1em 1.6em">
         ${sel('venue', 'Arena', venues.find(v => v[0] === q.venue)[1])}
         ${sel('diff', 'Kesulitan', ['Mudah', 'Normal', 'Sulit'][q.diff])}
         ${sel('rounds', 'Jumlah Ronde', q.rounds)}
         ${sel('who', 'Petarungmu', q.who === 'save' ? 'Dari save terakhir' : 'Acak')}
         ${sel('oppStyle', 'Gaya Lawan', q.oppStyle === 'acak' ? 'Acak' : styleById(q.oppStyle).name)}
-        <div style="display:flex;justify-content:flex-end;margin-top:1em"><button class="btn gold" data-a="go">TARUNG ▶</button></div>
+        <div style="display:flex;justify-content:flex-end;margin-top:1em"><button class="btn gold" data-a="go">TARUNG ${icon('next')}</button></div>
       </div></div>`, {
       back: () => this.title(),
       step: (x) => {
@@ -625,11 +646,12 @@ class Game {
       player: this.careerFighterData(), opponent: opp, venue: t.venue, rounds: t.rounds, roundTime: this.settings.roundTime,
       crowd: t.crowd, difficulty: this.settings.difficulty,
       eventName: `${t.name.toUpperCase()}${opp.champion ? ' • PERTARUNGAN GELAR' : ''}`,
+      title: opp.champion ? t.title : null,
       announce: opp.champion ? 'Pertarungan perebutan gelar!' : '',
       onEnd: (res) => this.careerResult(res, opp, purse),
       after: () => this.hub(),
     };
-    this.startFight(cfg);
+    this.preFight(cfg, true);
   }
 
   applyResult(res, info) {
@@ -669,6 +691,40 @@ class Game {
     return { pay, fame, xp: xp + (res.win && res.method !== 'Keputusan' ? 1 : 0) };
   }
 
+  // ======== PRA-TANDING: konferensi pers -> timbang badan -> tarung ========
+  preFight(cfg, career) {
+    const mode = this.settings.cutscene || 'full';
+    if (mode !== 'full') { this.startFight(cfg); return; }
+    this.runCutscene(PressConference, cfg, (fx) => {
+      if (fx && fx.aiAggro) cfg.aiAggro = true;
+      if (fx && career && this.career) {
+        this.career.fame += fx.fame || 0; this.career.xp += fx.xp || 0;
+        if (fx.fame || fx.xp) this.ui.toast(`Konferensi pers: ${fx.fame ? '+' + fx.fame + ' popularitas' : ''}${fx.xp ? ' +' + fx.xp + ' poin latihan' : ''}`, 2200);
+      }
+      this.runCutscene(WeighIn, cfg, () => this.startFight(cfg));
+    });
+  }
+  runCutscene(Cls, cfg, next) {
+    this.ui.fade(true);
+    audio.stopMusic();
+    setTimeout(() => {
+      try {
+        this.ui.clear(); this.backFn = null;
+        const old = this.cut;
+        this.cut = new Cls(this, cfg, (fx) => {
+          this.ui.fade(true);
+          setTimeout(() => {
+            const c = this.cut; this.cut = null;
+            try { if (c) c.dispose(); } catch (e) { console.error(e); }
+            next(fx);
+          }, 380);
+        });
+        if (old) old.dispose();
+      } catch (e) { console.error(e); this.cut = null; next({}); return; }
+      this.ui.fade(false);
+    }, 380);
+  }
+
   startFight(cfg) {
     this.ui.fade(true);
     audio.stopMusic();
@@ -687,18 +743,23 @@ class Game {
     }, 380);
   }
 
-  pause() {
-    if (!this.fight || this.paused || this.fight.phase === 'end') return;
+  pause(showStats) {
+    const f = this.fight;
+    if (!f || this.paused || f.phase === 'end' || f.phase === 'verdict' || f.phase === 'belt') return;
     this.paused = true;
-    this.ui.modal('Jeda', `Ronde ${this.fight.round} • ${Math.ceil(this.fight.clock)} detik tersisa<br><span style="font-size:.85em;opacity:.7">Kontrol: Joystick = gerak (atas/bawah memutar) • JAB 2x = straight • BLOK tahan • SPESIAL saat bar penuh</span>`, [
-      { label: '▶ Lanjut', cls: 'gold', fn: () => this.resume() },
-      { label: 'Menyerah', cls: 'ghost', fn: () => { this.paused = false; this.fight.endFight(this.fight.ai, 'TKO'); } },
-      { label: 'Pengaturan', cls: 'ghost', fn: () => { this.paused = true; this.inFightSettings(); } },
-    ]);
+    const t = Math.max(0, f.clock);
+    const head = `<div class="pinfo">${icon('clock')} Ronde ${f.round}/${f.rounds} • ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')} tersisa</div>`;
+    const stats = `<div class="pstats"><div>${statsTable(f)}</div><div><div class="logh">${icon('list')} LOG PERTANDINGAN</div>${logList(f, 12)}</div></div>`;
+    const help = `<span style="font-size:.85em;opacity:.7">Joystick = gerak • JAB 2x = straight • BLOK tahan • SPESIAL saat bar penuh</span>`;
+    this.ui.modal(showStats ? `${icon('stats')} Statistik Sementara` : `${icon('pause')} Jeda`, head + (showStats ? stats : help + stats), [
+      { label: `${icon('play')} Lanjut`, cls: 'gold', fn: () => this.resume() },
+      { label: `${icon('gear')} Pengaturan`, cls: 'ghost', fn: () => { this.paused = true; this.inFightSettings(); } },
+      { label: `${icon('hand')} Menyerah`, cls: 'ghost', fn: () => { this.paused = false; this.fight.endFight(this.fight.ai, 'TKO'); } },
+    ], true);
   }
   resume() { this.paused = false; this.ui.closeModal(); }
   inFightSettings() {
-    this.settingsScreen(() => { this.ui.clear(); this.pause(); }, true);
+    this.settingsScreen(() => { this.ui.clear(); this.paused = false; this.pause(); }, true);
   }
 
   onFightEnd(result) {
@@ -728,8 +789,8 @@ class Game {
       if (this.pendingPromo) {
         const pr = this.pendingPromo; this.pendingPromo = null;
         audio.cheer(1, 3); audio.bell(3);
-        if (pr.legend) this.ui.modal('🏆 LEGENDA DUNIA!', `Kamu adalah <b>${esc(pr.title)}</b>! Namamu tercatat sebagai legenda FI27. Pertahankan gelarmu melawan penantang baru!`, [{ label: 'Lanjut', cls: 'gold', fn: () => cfg.after() }]);
-        else this.ui.modal('🏆 JUARA! NAIK KELAS!', `Selamat! Kamu meraih gelar <b>${esc(pr.title)}</b>.<br>Sekarang kamu naik ke <b>${esc(pr.next.name)}</b>.<br><span style="opacity:.7">${esc(pr.next.desc)}</span>`, [{ label: 'Ayo!', cls: 'gold', fn: () => cfg.after() }]);
+        if (pr.legend) this.ui.modal(icon('trophy') + ' LEGENDA DUNIA!', `Kamu adalah <b>${esc(pr.title)}</b>! Namamu tercatat sebagai legenda FI27. Pertahankan gelarmu melawan penantang baru!`, [{ label: 'Lanjut', cls: 'gold', fn: () => cfg.after() }]);
+        else this.ui.modal(icon('trophy') + ' JUARA! NAIK KELAS!', `Selamat! Kamu meraih gelar <b>${esc(pr.title)}</b>.<br>Sekarang kamu naik ke <b>${esc(pr.next.name)}</b>.<br><span style="opacity:.7">${esc(pr.next.desc)}</span>`, [{ label: 'Ayo!', cls: 'gold', fn: () => cfg.after() }]);
       } else cfg.after();
     };
     this.backFn = next;
@@ -740,8 +801,8 @@ class Game {
         <tr><td>${esc(cfg.player.name)}</td><td></td><td>${esc(cfg.opponent.name)}</td></tr>
         ${row('Pukulan Masuk', p.landed, a.landed)}${row('Total Serangan', p.thrown, a.thrown)}${row('Akurasi', acc(p) + '%', acc(a) + '%')}${row('Total Damage', Math.round(p.dmg), Math.round(a.dmg))}${row('Knockdown', p.kd, a.kd)}
       </table>
-      ${rewards ? `<div class="rew"><div>Bayaran<b>${formatRp(rewards.pay)}</b></div><div>Poin Latihan<b>+${rewards.xp}</b></div><div>Popularitas<b>${rewards.fame >= 0 ? '+' : ''}${rewards.fame}</b></div></div><div style="font-size:.8em;opacity:.6;margin-bottom:.8em">✔ Progres karir tersimpan otomatis (slot ${this.slot})</div>` : ''}
-      <button class="btn gold" data-a="next">Lanjut ▶</button>
+      ${rewards ? `<div class="rew"><div>Bayaran<b>${formatRp(rewards.pay)}</b></div><div>Poin Latihan<b>+${rewards.xp}</b></div><div>Popularitas<b>${rewards.fame >= 0 ? '+' : ''}${rewards.fame}</b></div></div><div style="font-size:.8em;opacity:.6;margin-bottom:.8em">${icon('check')} Progres karir tersimpan otomatis (slot ${this.slot})</div>` : ''}
+      <button class="btn gold" data-a="next">Lanjut ${icon('next')}</button>
     </div></div>`, { next });
   }
 
@@ -750,15 +811,18 @@ class Game {
     const s = this.settings;
     this.backFn = () => { saveSettings(s); onBack(); };
     const pct = v => Math.round(v * 100) + '%';
-    const sel = (key, label, val) => `<div class="opt"><label>${label}</label><div class="sel3"><button class="arr" data-a="step" data-k="${key}" data-d="-1">◀</button><div class="v">${val}</div><button class="arr" data-a="step" data-k="${key}" data-d="1">▶</button></div></div>`;
+    const sel = (key, label, val) => `<div class="opt"><label>${label}</label><div class="sel3"><button class="arr" data-a="step" data-k="${key}" data-d="-1">${icon('back')}</button><div class="v">${val}</div><button class="arr" data-a="step" data-k="${key}" data-d="1">${icon('next')}</button></div></div>`;
     const onoff = v => v ? 'AKTIF' : 'MATI';
     const qn = { auto: 'Otomatis', low: 'Rendah (ringan)', medium: 'Sedang', high: 'Tinggi' };
+    const rn = { auto: 'Otomatis (HD)', '720p': '720p HD', '1080p': '1080p Full HD' };
+    const cn = { full: 'Lengkap (Pers + Timbang + Walk-in)', short: 'Walk-in saja', off: 'Mati (langsung tarung)' };
     this.ui.screen(`<div class="screen dimfull" style="flex-direction:column">
-      <div class="hdr"><button class="back" data-a="back">◀ Kembali</button><h1>Penga<b>turan</b></h1></div>
+      <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>Penga<b>turan</b></h1></div>
       <div class="panel opts" style="margin:0 auto 1em;width:70%;flex:1">
         ${sel('master', 'Volume Utama', pct(s.master))}${sel('crowd', 'Suara Penonton', pct(s.crowd))}${sel('sfx', 'Efek Suara', pct(s.sfx))}${sel('music', 'Musik', pct(s.music))}
         ${sel('voice', 'Suara Wasit (TTS)', onoff(s.voice))}${sel('shake', 'Guncangan Kamera', onoff(s.shake))}${sel('vibrate', 'Getar HP', onoff(s.vibrate))}
-        ${sel('quality', 'Grafis', qn[s.quality])}${sel('aspect', 'Layar', s.aspect === '169' ? '16:9' : 'Penuh')}
+        ${sel('quality', 'Grafis', qn[s.quality])}${sel('res', 'Resolusi Render', rn[s.res || 'auto'])}${sel('aspect', 'Layar', s.aspect === '169' ? '16:9' : 'Penuh')}
+        ${sel('cutscene', 'Animasi Pra-Tanding', cn[s.cutscene || 'full'])}
         ${sel('roundTime', 'Durasi Ronde', s.roundTime + ' detik')}${sel('difficulty', 'Kesulitan AI', ['Mudah', 'Normal', 'Sulit'][s.difficulty])}
       </div></div>`, {
       back: () => this.backFn(),
@@ -768,6 +832,8 @@ class Game {
         if (['master', 'crowd', 'sfx', 'music'].includes(k)) s[k] = clamp(Math.round((s[k] + d * 0.1) * 10) / 10, 0, 1);
         if (['voice', 'shake', 'vibrate'].includes(k)) s[k] = !s[k];
         if (k === 'quality') { s.quality = cyc(['auto', 'low', 'medium', 'high'], s.quality); this.applyGfxSetting(); clearMatCache(); this.ui.toast('Grafis berlaku di arena berikutnya'); this.resize(); }
+        if (k === 'res') { s.res = cyc(['auto', '720p', '1080p'], s.res || 'auto'); this.applyGfxSetting(); this.dynScale = 1; this.resize(); }
+        if (k === 'cutscene') s.cutscene = cyc(['full', 'short', 'off'], s.cutscene || 'full');
         if (k === 'aspect') { s.aspect = s.aspect === '169' ? 'full' : '169'; this.resize(); }
         if (k === 'roundTime') s.roundTime = cyc([60, 90, 120, 180], s.roundTime);
         if (k === 'difficulty') s.difficulty = cyc([0, 1, 2], s.difficulty);
@@ -782,27 +848,29 @@ class Game {
   creditsScreen() {
     this.backFn = () => this.title();
     this.ui.screen(`<div class="screen dimfull" style="flex-direction:column">
-      <div class="hdr"><button class="back" data-a="back">◀ Kembali</button><h1>Cara Main <b>& Kredit</b></h1></div>
+      <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>Cara Main <b>& Kredit</b></h1></div>
       <div style="display:flex;gap:1.2em;padding:0 1.6em 1.2em;flex:1;min-height:0">
         <div class="panel opts" style="flex:1;line-height:1.7;font-size:.92em">
           <b>KONTROL LAYAR SENTUH</b><br>
-          🕹 Joystick kiri: kanan = maju, kiri = mundur, atas/bawah = memutar lawan<br>
-          👊 JAB: pukulan cepat (tekan 2x = straight)<br>
-          💥 HOOK: pukulan keras dari samping<br>
-          🦵 TENDANG / UPPER: serangan terkuat (gaya Tinju = uppercut)<br>
-          🛡 BLOK: tahan untuk bertahan (menguras stamina)<br>
-          ↩ HINDAR: langkah cepat menghindari serangan<br>
-          ⚡ SPESIAL: kombo 4 serangan saat bar pink penuh<br>
+          ${icon('walk')} Joystick (muncul di mana jari menyentuh sisi kiri): kanan = maju, kiri = mundur, atas/bawah = memutar<br>
+          ${icon('fist')} JAB: pukulan cepat (tekan 2x = straight)<br>
+          ${icon('burst')} HOOK: pukulan keras dari samping<br>
+          ${icon('kick')} TENDANG / UPPER: serangan terkuat (gaya Tinju = uppercut)<br>
+          ${icon('shield')} BLOK: tahan untuk bertahan (menguras stamina)<br>
+          ${icon('dodge')} HINDAR: langkah cepat menghindari serangan<br>
+          ${icon('bolt')} SPESIAL: kombo 4 serangan saat bar pink penuh<br>
+          ${icon('stats')} Tombol statistik: lihat statistik & log pertandingan sementara<br>
           Saat jatuh (knockdown): <b>ketuk tombol cepat</b> agar bangkit sebelum hitungan 10!<br><br>
+          <b>ANTAR RONDE</b>: petarung duduk di sudut, dipijat pelatih. Pilih taktik ronde berikutnya (Normal / Menyerang / Bertahan).<br><br>
           <b>KEYBOARD</b>: WASD gerak • J jab • K hook • L tendang • I/Shift blok • Spasi hindar • U spesial • Esc jeda<br><br>
-          <b>KARIR</b>: Tarkam → Semi Pro → Profesional Nasional → Antar Negara (Asia) → Kejuaraan Dunia. Kalahkan juara di tiap kelas. Data tersimpan otomatis setelah bertarung dan bisa disimpan manual dari menu karir.
+          <b>KARIR</b>: Tarkam, Semi Pro, Profesional Nasional, Antar Negara (Asia), lalu Kejuaraan Dunia. Sebelum tanding ada konferensi pers & timbang badan; juara mengangkat sabuk di atas ring. Kalahkan juara di tiap kelas. Data tersimpan otomatis setelah bertarung dan bisa disimpan manual dari menu karir.
         </div>
         <div class="panel" style="width:36%;padding:1.4em;text-align:center;display:flex;flex-direction:column;justify-content:center">
           <div class="title-logo" style="font-size:.5em"><span class="fi">FI</span><span class="n">27</span></div>
           <div style="font-weight:900;letter-spacing:.2em;margin-top:.5em">FIGHTER INDONESIA 27</div>
           <div style="margin-top:1em;opacity:.8">Dibuat oleh</div>
           <div style="font-size:1.5em;font-weight:900;font-style:italic;color:#ffd24a">Oscar Mandala</div>
-          <div style="margin-top:1em;font-size:.8em;opacity:.6">Versi ${VERSION}<br>Game offline • Three.js WebGL<br>Semua suara dibuat secara prosedural</div>
+          <div style="margin-top:1em;font-size:.8em;opacity:.6">Versi ${VERSION}<br>Game offline • Three.js WebGL • Render HD 720p/1080p<br>Semua suara dibuat secara prosedural</div>
         </div>
       </div></div>`, { back: () => this.title() });
   }
