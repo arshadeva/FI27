@@ -183,11 +183,12 @@ export const Save = {
   last() { try { const n = +localStorage.getItem('fi27_last'); return n && this.load(n) ? n : 0; } catch (e) { return 0; } },
 };
 
-export const DEFAULT_SETTINGS = { master: 0.9, crowd: 0.8, sfx: 0.9, music: 0.55, shake: true, quality: 'auto', roundTime: 90, difficulty: 1, aspect: 'full', vibrate: true, voice: true, hints: true, res: 'auto', cutscene: 'full', commentary: true, v: 2 };
+export const DEFAULT_SETTINGS = { master: 0.9, crowd: 0.8, sfx: 0.9, music: 0.55, shake: true, quality: 'auto', roundTime: 90, difficulty: 1, aspect: 'full', vibrate: true, voice: false, hints: true, res: 'auto', cutscene: 'full', commentary: false, v: 3 };
 export function loadSettings() {
   try {
     const s = Object.assign({}, DEFAULT_SETTINGS, JSON.parse(localStorage.getItem('fi27_settings') || '{}'));
     if ((s.v || 0) < 2) { s.v = 2; s.aspect = 'full'; s.quality = 'auto'; s.res = 'auto'; } // v1.2: layar penuh & grafis otomatis baru
+    if (s.v < 3) { s.v = 3; s.voice = false; s.commentary = false; } // v1.4: suara TTS robotik dimatikan
     return s;
   } catch (e) { return Object.assign({}, DEFAULT_SETTINGS); }
 }

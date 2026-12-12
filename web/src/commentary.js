@@ -1,5 +1,4 @@
 // Komentator pertandingan FI27: teks + suara (TTS), bereaksi pada kejadian di ring
-import { audio } from './audio.js';
 
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
@@ -32,7 +31,7 @@ export class Commentator {
   constructor(fight) {
     this.f = fight;
     this.cd = 3; this.idleT = 9; this.gap = {};
-    this.on = fight.game.settings.commentary !== false;
+    this.on = fight.game.settings.commentary === true;
     const P = fight.cfg.player, O = fight.cfg.opponent;
     this.vars = { p: short(P.name), o: short(O.name), rec: `${P.record ? P.record.w : 0} menang` };
   }
@@ -45,8 +44,7 @@ export class Commentator {
     this.cd = prio >= 2 ? 3.2 : 4.2 + Math.random() * 2;
     this.gap[key] = prio >= 2 ? 0 : 7;
     this.idleT = 10 + Math.random() * 6;
-    this.f.ui.comm(text);
-    if (this.f.game.settings.voice) audio.say(text, 1.12, 1.05, { ifIdle: prio < 2, flush: false });
+    this.f.ui.comm(text); // hanya teks: suara TTS terdengar robotik, jadi tidak dipakai
   }
   name(c) { return c === this.f.player ? this.vars.p : this.vars.o; }
   hit(att, vic, A, dmg, crit, isKick) {

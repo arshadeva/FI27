@@ -327,24 +327,23 @@ function addBeard(head, style, m) {
 // konvensi: lengan/kaki x negatif = ke depan; tulang punggung x positif = condong ke depan; lutut x positif = ditekuk
 export const J_NAMES = ['body', 'hips', 'spine', 'chest', 'neck', 'head', 'lSh', 'lEl', 'rSh', 'rEl', 'lHip', 'lKn', 'lAn', 'rHip', 'rKn', 'rAn'];
 const Z = [0, 0, 0];
-const LEGS_STAND = { lHip: [0, 0, 0.05], lKn: [0.05, 0, 0], rHip: [0, 0, -0.05], rKn: [0.05, 0, 0], lAn: [0, 0, 0], rAn: [0, 0, 0] };
+const LEGS_STAND = { lHip: [0, 0.12, 0.11], lKn: [0.05, 0, 0], rHip: [0, -0.12, -0.11], rKn: [0.05, 0, 0], lAn: [0, 0, -0.1], rAn: [0, 0, 0.1] };
 const SIT = { lHip: [-1.5, 0, 0.12], lKn: [1.5, 0, 0], lAn: [0.05, 0, 0], rHip: [-1.5, 0, -0.12], rKn: [1.5, 0, 0], rAn: [0.05, 0, 0], dy: -0.44 };
 export const POSES = {
   guard: {
-    hips: [0, -0.45, 0], spine: [0.1, 0.12, 0], chest: [0.06, 0.12, 0], neck: [0.0, 0.1, 0], head: [-0.08, 0.1, 0],
-    lSh: [-0.75, 0.15, -0.05], lEl: [-1.95, 0, 0.15], rSh: [-0.55, -0.35, 0.18], rEl: [-2.25, 0, -0.1],
-    lHip: [-0.42, 0, 0.1], lKn: [0.5, 0, 0], lAn: [-0.08, 0, 0], rHip: [0.22, 0, -0.1], rKn: [0.42, 0, 0], rAn: [-0.25, 0, 0], dy: -0.07,
+    hips: [0, -0.55, 0], spine: [0.2, 0.22, 0], chest: [0.14, 0.16, 0], neck: [0.05, 0.08, 0], head: [-0.22, 0.08, 0],
+    lSh: [-0.75, -0.5, -0.12], lEl: [-2.0, 0, 0], rSh: [-0.5, 0.55, 0.1], rEl: [-2.4, 0, 0],
+    lHip: [-0.42, 0.4, 0.3], lKn: [0.62, 0, 0], lAn: [-0.2, 0, -0.08], rHip: [0.26, 0.15, -0.3], rKn: [0.05, 0, 0], rAn: [-0.3, 0, 0.08], dy: -0.085,
   },
   block: {
-    hips: [0, -0.3, 0], spine: [0.22, 0.05, 0], chest: [0.08, 0.15, 0], head: [0.15, 0.05, 0], neck: [0.05, 0.05, 0],
-    lSh: [-1.15, 0.45, 0.05], lEl: [-2.35, 0, 0.2], rSh: [-1.1, -0.55, -0.05], rEl: [-2.35, 0, -0.2],
-    lHip: [-0.4, 0, 0.1], lKn: [0.6, 0, 0], lAn: [-0.1, 0, 0], rHip: [0.25, 0, -0.1], rKn: [0.55, 0, 0], rAn: [-0.3, 0, 0], dy: -0.1,
+    hips: [0, -0.45, 0], spine: [0.32, 0.18, 0], chest: [0.16, 0.14, 0], head: [0.05, 0.05, 0], neck: [0.05, 0.05, 0],
+    lSh: [-1.05, -0.55, -0.05], lEl: [-2.45, 0, 0], rSh: [-1.0, 0.6, 0.05], rEl: [-2.5, 0, 0],
+    lHip: [-0.45, 0.35, 0.3], lKn: [0.72, 0, 0], lAn: [-0.22, 0, -0.08], rHip: [0.28, 0.15, -0.3], rKn: [0.3, 0, 0], rAn: [-0.45, 0, 0.08], dy: -0.11,
   },
   faceoff: {
-    hips: [0, -0.1, 0], spine: [0.15, 0, 0], chest: [0.05, 0.05, 0], neck: [0.1, 0, 0], head: [0.05, 0, 0],
-    lSh: [-0.9, 0.3, 0.0], lEl: [-2.1, 0, 0.15], rSh: [-0.9, -0.3, 0.0], rEl: [-2.1, 0, -0.15],
-    lHip: [-0.1, 0, 0.1], lKn: [0.12, 0, 0], rHip: [0.08, 0, -0.1], rKn: [0.12, 0, 0], lAn: Z, rAn: Z, dy: -0.01,
-  },
+    hips: [0, -0.1, 0], spine: [0.15, 0.05, 0], chest: [0.08, 0.05, 0], neck: [0.1, 0, 0], head: [-0.05, 0, 0],
+    lSh: [-0.85, -0.45, -0.05], lEl: [-2.15, 0, 0], rSh: [-0.85, 0.45, 0.05], rEl: [-2.15, 0, 0],
+    lHip: [-0.12, 0.12, 0.15], lKn: [0.15, 0, 0], rHip: [0.08, -0.12, -0.15], rKn: [0.12, 0, 0], lAn: [0, 0, -0.12], rAn: [0, 0, 0.12], dy: -0.02,  },
   victory: {
     hips: Z, spine: [-0.15, 0, 0], chest: [-0.1, 0, 0], head: [-0.35, 0, 0], neck: [-0.1, 0, 0],
     lSh: [-0.4, 0, 2.6], lEl: [-0.4, 0, 0], rSh: [-0.4, 0, -2.6], rEl: [-0.4, 0, 0], ...LEGS_STAND, lHip: [-0.05, 0, 0.12], rHip: [0.05, 0, -0.12], dy: 0,
@@ -377,12 +376,14 @@ export const POSES = {
     lHip: [-0.2, 0, 0.2], lKn: [0.25, 0, 0], rHip: [0.15, 0, -0.2], rKn: [0.25, 0, 0], lAn: Z, rAn: Z, dy: -0.03,
   },
   stand: {
-    hips: Z, spine: Z, chest: Z, head: Z, neck: Z,
-    lSh: [0.05, 0, 0.12], lEl: [-0.2, 0, 0], rSh: [0.05, 0, -0.12], rEl: [-0.2, 0, 0], ...LEGS_STAND, dy: 0,
+    hips: Z, spine: [-0.03, 0, 0], chest: [-0.06, 0, 0], head: [0.02, 0, 0], neck: [0.03, 0, 0],
+    lSh: [0.05, -0.15, 0.2], lEl: [-0.25, 0, 0], rSh: [0.05, 0.15, -0.2], rEl: [-0.25, 0, 0],
+    lHip: [0, 0.12, 0.11], lKn: [0.04, 0, 0], lAn: [0, 0, -0.1], rHip: [0, -0.12, -0.11], rKn: [0.04, 0, 0], rAn: [0, 0, 0.1], dy: -0.005,
   },
-  walkin: { // jalan masuk ring, sarung tinju di depan
-    hips: Z, spine: [0.06, 0, 0], chest: Z, head: [0.02, 0, 0], neck: Z,
-    lSh: [-0.5, 0.15, 0.1], lEl: [-1.5, 0, 0.1], rSh: [-0.5, -0.15, -0.1], rEl: [-1.5, 0, -0.1], ...LEGS_STAND, dy: 0,
+  walkin: {
+    hips: Z, spine: [0.08, 0, 0], chest: [-0.02, 0, 0], head: [-0.06, 0, 0], neck: [0.04, 0, 0],
+    lSh: [-0.25, -0.3, 0.2], lEl: [-1.25, 0, 0], rSh: [-0.25, 0.3, -0.2], rEl: [-1.25, 0, 0],
+    lHip: [0, 0.1, 0.1], lKn: [0.06, 0, 0], lAn: [0, 0, -0.1], rHip: [0, -0.1, -0.1], rKn: [0.06, 0, 0], rAn: [0, 0, 0.1], dy: -0.01,
   },
   handsHips: {
     hips: Z, spine: [-0.03, 0, 0], chest: Z, head: [0, 0, 0], neck: Z,
@@ -573,14 +574,32 @@ export class Animator {
     this.mvS = (this.mvS || 0) + (Math.hypot(this.move.f, this.move.s) - (this.mvS || 0)) * (1 - Math.exp(-10 * dt0));
     const mv = this.mvS;
     if (mv > 0.05 && b !== 'down' && !b.startsWith('sit')) {
-      this.walkPhase += mv * dt0 * (fighting ? 9 : 7.5);
-      const s = Math.sin(this.walkPhase), a = Math.min(1, mv);
-      const sl = (fighting ? 0.35 : 0.5) * a * Math.sign(this.move.f || 1);
-      J.lHip.rotation.x += s * sl; J.rHip.rotation.x -= s * sl;
-      J.lKn.rotation.x += Math.max(0, -s) * 0.5 * a; J.rKn.rotation.x += Math.max(0, s) * 0.5 * a;
-      dy += Math.abs(Math.cos(this.walkPhase)) * 0.022 * a;
-      J.lHip.rotation.z += this.move.s * 0.15 * s; J.rHip.rotation.z += this.move.s * 0.15 * s;
-      if (!fighting) { J.lSh.rotation.x -= s * 0.3 * a; J.rSh.rotation.x += s * 0.3 * a; J.hips.rotation.y += s * 0.06; }
+      const a = Math.min(1, mv);
+      if (fighting) {
+        // langkah petinju: geser pendek, kaki tidak menyilang, badan naik-turun mantap
+        this.walkPhase += mv * dt0 * 10;
+        const s = Math.sin(this.walkPhase), c = Math.cos(this.walkPhase);
+        const sl = 0.2 * a * Math.sign(this.move.f || 1);
+        J.lHip.rotation.x += s * sl; J.rHip.rotation.x -= s * sl * 0.8;
+        J.lKn.rotation.x += Math.max(0, -s) * 0.3 * a; J.rKn.rotation.x += Math.max(0, s) * 0.3 * a;
+        J.lAn.rotation.x -= Math.max(0, -s) * 0.15 * a; J.rAn.rotation.x -= Math.max(0, s) * 0.15 * a;
+        dy -= Math.abs(c) * 0.018 * a;
+        J.lHip.rotation.z += this.move.s * 0.12 * (s + 1) * 0.5; J.rHip.rotation.z += this.move.s * 0.12 * (1 - s) * 0.5;
+        J.chest.rotation.y += s * 0.05 * a; J.spine.rotation.z += this.move.s * 0.05;
+      } else {
+        // jalan maskulin: langkah lebar, kaki selebar bahu, bahu berayun (bukan pinggul)
+        this.walkPhase += mv * dt0 * 6.8;
+        const s = Math.sin(this.walkPhase), c = Math.cos(this.walkPhase);
+        const sl = 0.42 * a * Math.sign(this.move.f || 1);
+        J.lHip.rotation.x += s * sl; J.rHip.rotation.x -= s * sl;
+        J.lKn.rotation.x += Math.max(0, -s) * 0.55 * a + 0.05; J.rKn.rotation.x += Math.max(0, s) * 0.55 * a + 0.05;
+        J.lAn.rotation.x += Math.max(0, s) * 0.2 * a; J.rAn.rotation.x += Math.max(0, -s) * 0.2 * a;
+        dy += (Math.abs(c) - 1) * 0.025 * a;
+        J.lSh.rotation.x -= s * 0.22 * a; J.rSh.rotation.x += s * 0.22 * a;
+        J.chest.rotation.y -= s * 0.09 * a; J.hips.rotation.y += s * 0.035 * a;
+        J.spine.rotation.z += c * 0.012 * a;
+        J.head.rotation.y += s * 0.04 * a;
+      }
     }
     J.hips.position.y = (J.hips.userData.h || 1.0) + dy;
     J.hips.position.z = c.dz;

@@ -20,7 +20,8 @@ Game fighter 3D **offline** untuk Android (landscape 16:9). Dibuat dengan Three.
 - **Layar penuh** (tidak ada bar hitam di HP layar lebar), **tombol KEMBALI** di layar, tombol tarung lebih berjarak.
 - Gerakan lebih halus: animasi sendi pakai pegas teredam + kurva spline, gerak petarung berakselerasi, kamera dihaluskan.
 - **v1.3 — Model 3D asli**: badan berotot bertekstur (normal map), wajah jelas, **7 template wajah** (Standar, Rahang Kotak, Tirus, Bulat, Tegas, Hidung Mancung, Petarung), **rambut sungguhan** (Botak, Cepak, Crop Pendek, Belah Samping, Gondrong, Cepol/Kuncir) dengan warna bebas, alis tebal/tipis, warna mata, brewok, pilihan **petarung laki-laki / perempuan**. Celana, sepatu, kaos wasit & jaket pelatih mengikuti gerak tubuh. Animasi lama di-retarget ke kerangka model (65 tulang, jari mengepal saat bertarung).
-- **Komentator** pertandingan (teks + suara) yang bereaksi pada pukulan telak, kombo, tendangan, elakan, knockdown, bangkit, akhir ronde, KO/keputusan juri. Suara wasit & komentator memakai **Text-to-Speech bawaan Android** (bahasa Indonesia bila terpasang).
+- **v1.4 — Gerakan lebih maskulin**: kuda-kuda petinju baru (sarung di dagu, siku rapat, dagu turun, kaki lebar & lutut ditekuk), langkah geser petinju, jalan tegap dengan ayunan bahu, pose berdiri & face off baru.
+- Teks komentator opsional (Pengaturan > Teks Komentator). Suara robot TTS dimatikan secara bawaan (bisa dinyalakan di Pengaturan).
 - **Musik lobby** baru: groove santai + bonang/gamelan dan gong (prosedural, tanpa file).
 - Kamera samping yang stabil (tidak bikin pusing), guncangan kamera bisa dimatikan, grafis Rendah/Sedang/Tinggi + penyesuaian performa otomatis.
 

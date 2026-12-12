@@ -1,7 +1,7 @@
 // FI27 Fighter Indonesia 27 - by Oscar Mandala
 import * as THREE from 'three';
 import { audio } from './audio.js';
-import { buildFighter, Animator, GFX, clearMatCache, disposeObject } from './fighter.js';
+import { buildFighter, Animator, GFX, clearMatCache, disposeObject, POSES } from './fighter.js';
 import { loadModels } from './model.js';
 import { buildArena } from './arena.js';
 import { Fight } from './fight.js';
@@ -15,7 +15,7 @@ import {
   randomAppearance, pick, rand, clamp,
 } from './data.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const STAT_NAMES = { power: 'Kekuatan', speed: 'Kecepatan', stamina: 'Stamina', defense: 'Pertahanan', chin: 'Daya Tahan', technique: 'Teknik' };
 const TRAIN = [
   { k: 'power', name: 'Angkat Beban', ic: 'dumbbell', d: 'Pukulan & tendangan makin keras.' },
@@ -846,7 +846,7 @@ class Game {
       <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>Penga<b>turan</b></h1></div>
       <div class="panel opts" style="margin:0 auto 1em;width:70%;flex:1">
         ${sel('master', 'Volume Utama', pct(s.master))}${sel('crowd', 'Suara Penonton', pct(s.crowd))}${sel('sfx', 'Efek Suara', pct(s.sfx))}${sel('music', 'Musik', pct(s.music))}
-        ${sel('voice', 'Suara Wasit & Komentator (TTS)', onoff(s.voice))}${sel('commentary', 'Komentator', onoff(s.commentary !== false))}${sel('shake', 'Guncangan Kamera', onoff(s.shake))}${sel('vibrate', 'Getar HP', onoff(s.vibrate))}
+        ${sel('voice', 'Suara Robot Wasit (TTS)', onoff(s.voice))}${sel('commentary', 'Teks Komentator', onoff(s.commentary === true))}${sel('shake', 'Guncangan Kamera', onoff(s.shake))}${sel('vibrate', 'Getar HP', onoff(s.vibrate))}
         ${sel('quality', 'Grafis', qn[s.quality])}${sel('res', 'Resolusi Render', rn[s.res || 'auto'])}${sel('aspect', 'Layar', s.aspect === '169' ? '16:9' : 'Penuh')}
         ${sel('cutscene', 'Animasi Pra-Tanding', cn[s.cutscene || 'full'])}
         ${sel('roundTime', 'Durasi Ronde', s.roundTime + ' detik')}${sel('difficulty', 'Kesulitan AI', ['Mudah', 'Normal', 'Sulit'][s.difficulty])}
@@ -857,7 +857,7 @@ class Game {
         const cyc = (arr, cur) => arr[(arr.indexOf(cur) + d + arr.length) % arr.length];
         if (['master', 'crowd', 'sfx', 'music'].includes(k)) s[k] = clamp(Math.round((s[k] + d * 0.1) * 10) / 10, 0, 1);
         if (['voice', 'shake', 'vibrate'].includes(k)) s[k] = !s[k];
-        if (k === 'commentary') s.commentary = s.commentary === false;
+        if (k === 'commentary') s.commentary = s.commentary !== true;
         if (k === 'quality') { s.quality = cyc(['auto', 'low', 'medium', 'high'], s.quality); this.applyGfxSetting(); clearMatCache(); this.ui.toast('Grafis berlaku di arena berikutnya'); this.resize(); }
         if (k === 'res') { s.res = cyc(['auto', '720p', '1080p'], s.res || 'auto'); this.applyGfxSetting(); this.dynScale = 1; this.resize(); }
         if (k === 'cutscene') s.cutscene = cyc(['full', 'short', 'off'], s.cutscene || 'full');
@@ -914,7 +914,7 @@ async function boot() {
   try {
     const game = new Game();
     window.FI27 = game;
-    window.FI27dbg = { buildFighter, Animator, THREE };
+    window.FI27dbg = { buildFighter, Animator, THREE, POSES };
     game.start();
   } catch (e) {
     console.error(e);
