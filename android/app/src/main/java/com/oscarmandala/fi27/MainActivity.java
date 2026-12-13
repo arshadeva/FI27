@@ -2,12 +2,20 @@ package com.oscarmandala.fi27;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import java.util.Locale;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
+import android.webkit.ValueCallback;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -35,6 +43,9 @@ public class MainActivity extends Activity {
     private WebViewAssetLoader assetLoader;
     private TextToSpeech tts;
     private volatile boolean ttsReady = false;
+    private static final int REQ_SAVE = 2701, REQ_OPEN = 2702, REQ_CHOOSER = 2703;
+    private String pendingSave;
+    private ValueCallback<Uri[]> chooserCb;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -76,7 +87,24 @@ public class MainActivity extends Activity {
 
         initTts();
         web.addJavascriptInterface(new Bridge(), "AndroidApp");
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            // dukungan <input type=file> (cadangan untuk impor backup)
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (chooserCb != null) chooserCb.onReceiveValue(null);
+                chooserCb = cb;
+                try {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    startActivityForResult(i, REQ_CHOOSER);
+                    return true;
+                } catch (Exception e) {
+                    chooserCb = null;
+                    return false;
+                }
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -101,6 +129,46 @@ public class MainActivity extends Activity {
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl(START_URL);
+    }
+
+    /** hasil pemilih file sistem (Storage Access Framework, tanpa izin penyimpanan) */
+    @SuppressWarnings("deprecation")
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        Uri uri = (res == RESULT_OK && data != null) ? data.getData() : null;
+        if (req == REQ_CHOOSER) {
+            if (chooserCb != null) chooserCb.onReceiveValue(uri != null ? new Uri[]{uri} : null);
+            chooserCb = null;
+            return;
+        }
+        if (req == REQ_SAVE) {
+            boolean ok = false;
+            if (uri != null && pendingSave != null) {
+                try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (os != null) { os.write(pendingSave.getBytes(StandardCharsets.UTF_8)); os.flush(); ok = true; }
+                } catch (Exception e) { ok = false; }
+            }
+            pendingSave = null;
+            callJs("window.fi27OnSaved && window.fi27OnSaved(" + (uri == null ? "null" : ok) + ")");
+            return;
+        }
+        if (req == REQ_OPEN) {
+            if (uri == null) return;
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                if (is == null) return;
+                BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder(); char[] buf = new char[8192]; int n;
+                while ((n = br.read(buf)) > 0) { sb.append(buf, 0, n); if (sb.length() > 20_000_000) break; }
+                callJs("window.fi27OnImport && window.fi27OnImport(" + JSONObject.quote(sb.toString()) + ")");
+            } catch (Exception e) {
+                callJs("window.fi27OnImport && window.fi27OnImport('')");
+            }
+        }
+    }
+
+    private void callJs(String js) {
+        if (web != null) web.post(() -> { if (web != null) web.evaluateJavascript(js, null); });
     }
 
     private void initTts() {
@@ -215,6 +283,39 @@ public class MainActivity extends Activity {
                 tts.setPitch(Math.max(0.5f, Math.min(2f, pitch)));
                 tts.speak(text, flush ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, "fi27" + System.nanoTime());
             } catch (Exception ignored) { }
+        }
+
+        /** ekspor file backup: pengguna memilih lokasi (mis. folder Download / Google Drive) */
+        @JavascriptInterface
+        public void saveFile(String name, String content) {
+            runOnUiThread(() -> {
+                try {
+                    pendingSave = content;
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("application/json");
+                    i.putExtra(Intent.EXTRA_TITLE, name);
+                    startActivityForResult(i, REQ_SAVE); // noinspection deprecation
+                } catch (Exception e) {
+                    pendingSave = null;
+                    callJs("window.fi27OnSaved && window.fi27OnSaved(false)");
+                }
+            });
+        }
+
+        /** impor file backup */
+        @JavascriptInterface
+        public void openFile() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    startActivityForResult(i, REQ_OPEN);
+                } catch (Exception e) {
+                    callJs("window.fi27OnImport && window.fi27OnImport('')");
+                }
+            });
         }
 
         @JavascriptInterface

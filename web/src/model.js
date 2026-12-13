@@ -57,7 +57,7 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 export async function loadModels(base = 'models/') {
   const gl = new GLTFLoader();
   const tl = new THREE.TextureLoader();
-  const tex = (n, srgb) => tl.loadAsync(base + n).then(t => { t.flipY = false; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; });
+  const tex = (n, srgb) => tl.loadAsync(base + n).then(t => { t.flipY = false; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; });
   const [male, female, hair, T] = await Promise.all([
     gl.loadAsync(base + 'male.glb'), gl.loadAsync(base + 'female.glb'), gl.loadAsync(base + 'hair.glb'),
     Promise.all([
@@ -151,7 +151,7 @@ function bodyMaterial(g, app, outfit) {
   const rr = [sk.r / SKIN_REF.r, sk.g / SKIN_REF.g, sk.b / SKIN_REF.b];
   const L = Math.pow(0.3 * rr[0] + 0.55 * rr[1] + 0.15 * rr[2], 0.85);
   const tint = new THREE.Vector3(...rr.map(r => L * Math.pow(r / (0.3 * rr[0] + 0.55 * rr[1] + 0.15 * rr[2]), 0.55)));
-  const kit = outfit === 'ref' || outfit === 'coach' || outfit === 'tee' ? '#222222' : (app.shorts || '#c8102e');
+  const kit = outfit === 'ref' || outfit === 'coach' || outfit === 'tee' || outfit === 'dress' ? '#222222' : (app.shorts || '#c8102e');
   const u = { uSkin: { value: tint }, uKit: { value: lin(kit) }, uMask: { value: T.mask } };
   m.userData.u = u;
   m.onBeforeCompile = (sh) => {
@@ -416,6 +416,7 @@ export function buildModelFighter(app, opts, shadows) {
   const bones = [];
   scene.traverse(o => { if (o.isBone) bones.push(o); });
   const fingers = G.fingers[outfit === 'fight' || outfit === 'weigh' ? 'fist' : 'relax'];
+  root.userData.fem = gName === 'female';
   for (const b of bones) if (fingers[b.name]) b.quaternion.copy(fingers[b.name]);
   const faceP = (FACES.find(f => f.id === app.face) || FACES[0]).p;
   const own = [];
@@ -446,6 +447,12 @@ export function buildModelFighter(app, opts, shadows) {
   if (outfit === 'fight' || outfit === 'weigh') {
     addShell('trunks', kit, outfit === 'fight' ? '#f2f2f2' : shade(kit, 0.6), 0.5);
     if (outfit === 'fight' && !opts.barefoot) addShell('boots', shade(kit, 0.5), null, 0.45);
+  } else if (outfit === 'ringgirl') {
+    addShell('shoes', '#111111', null, 0.3);
+  } else if (outfit === 'dress') {
+    addShell('shirtS', app.shirt || '#e0115f', null, 0.7);
+    addShell('trunks', app.shirt || '#e0115f', null, 0.7);
+    addShell('shoes', '#111111', null, 0.3);
   } else if (outfit === 'tee') {
     addShell('shirtS', app.shirt || shade(kit, 0.4), null, 0.85);
     addShell('pants', '#1d1d22', null, 0.85);

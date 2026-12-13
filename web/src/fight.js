@@ -1,6 +1,6 @@
 // Logika pertarungan FI27 + sinematik dalam ring (masuk ring, sudut, pengumuman, sabuk)
 import * as THREE from 'three';
-import { buildFighter, Animator, mat, disposeObject } from './fighter.js';
+import { buildFighter, Animator, mat, disposeObject, ringGirlApp } from './fighter.js';
 import { Commentator } from './commentary.js';
 import { buildArena, AISLE_X } from './arena.js';
 import { audio } from './audio.js';
@@ -162,8 +162,7 @@ class Combatant {
       dmg *= 0.12 * (1.2 - d.defense / 100 * 0.5) * (this.tactic === 'defend' ? 0.75 : 1);
       this.stam -= A.dmg * 0.9 * (this.tactic === 'defend' ? 0.8 : 1);
       this.stats.blocked++;
-      if (this.stam <= 0) { this.stam = 0; this.block(false); this.state = 'hit'; this.stateT = 0; this.stunT = 0.6; f.ui.toast(this.isPlayer ? 'Guard-mu jebol!' : 'Guard lawan jebol!'); f.addLog(`Guard ${this.data.name} jebol!`); f.comm.say('guardBreak', { v: f.comm.name(this) }, 2); }
-      else if (Math.random() < 0.12) f.comm.say('block', { a: f.comm.name(this) }, 0);
+      if (Math.random() < 0.12) f.comm.say('block', { a: f.comm.name(this) }, 0);
       this.anim.play('blockHit', 0.25);
       audio.punch(A.pow, true);
       this.hp -= dmg;
@@ -214,10 +213,7 @@ class Combatant {
       if (this.buffer.t <= 0) this.buffer = null;
       else if (this.canAct) { const b = this.buffer.name; this.buffer = null; if (b === 'special') this.special(); else if (b === 'dodge') this.dodge(); else this.attack(b); }
     }
-    if (this.state !== 'attack' && this.state !== 'down' && this.state !== 'ko') {
-      const rate = (7 + this.s.stamina / 10) * (this.state === 'block' ? 0.45 : 1) * (Math.abs(this.moveIn.f) + Math.abs(this.moveIn.s) > 0.1 ? 0.75 : 1) * (this.tactic === 'defend' ? 1.15 : 1);
-      this.stam = Math.min(100, this.stam + rate * dt);
-    }
+    this.stam = 100; // v1.5: tanpa stamina — bebas memukul/menendang kapan saja
     const opp = this.opp;
     if (this.state === 'attack' && this.atk) {
       const a = this.atk; a.t += dt;
@@ -483,6 +479,13 @@ export class Fight {
     this.log = [];
     this.tipT = 6;
     this.comm = new Commentator(this);
+    // ring girl pembawa kartu ronde + rombongan perayaan (dibuat saat dibutuhkan)
+    this.extras = [];
+    this.girlSeed = Math.floor(Math.random() * 5);
+    if (this.rounds > 1) {
+      this.ringGirl = new Person(ringGirlApp(this.girlSeed), 'ringgirl', 'ringCard');
+      this.ringGirl.root.visible = false; this.scene.add(this.ringGirl.root); this.extras.push(this.ringGirl);
+    }
     audio.setCrowd(this.crowdBase * 0.8, this.crowdBase * 0.3);
   }
 
@@ -627,7 +630,7 @@ export class Fight {
     const P = this.player, A = this.ai;
     let k = 'idle';
     if (P.sp >= 100) k = 'special';
-    else if (P.stam < 30) k = 'lowStam';
+    
     else if (A.hp < A.maxHp * 0.3) k = 'oppLow';
     else if (P.hp < P.maxHp * 0.4 || P.state === 'hit') k = 'hurt';
     const txt = pick(COACH_TIPS[k]);
@@ -740,6 +743,13 @@ export class Fight {
         const k = Math.min(1, rdt * 0.5);
         for (const c of [P, A]) { c.hp = Math.min(c.maxHp, c.hp + c.restHp * rdt / 12); c.stam += (100 - c.stam) * k; }
         if (Math.random() < rdt * 0.4) this.coachP.anim.play('talk', 1.2);
+        if (this.ringGirl) {
+          // berkeliling ring sambil mengangkat kartu ronde
+          const g = this.ringGirl, a = this.phaseT * 0.42 + 2.4, r = 1.45;
+          g.pos.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+          g.yaw = Math.atan2(-Math.sin(a), Math.cos(a)); g.anim.move.f = 0.7;
+          if (Math.random() < rdt * 0.25) g.anim.play('ringWave', 1.4);
+        }
         if (this.cornerT <= 0) this.leaveCorner();
         break;
       }
@@ -794,6 +804,7 @@ export class Fight {
           this.ref.anim.setBase('refRaise'); W.anim.setBase('raiseL'); L.anim.setBase('dejected');
           this.ui.caption('Ring Announcer', `Dan pemenangnya... ${W.data.name.toUpperCase()}!`);
           audio.say(`Dan pemenangnya, ${W.data.name}!`, 0.95, 0.7); audio.cheer(1, 4); audio.impact();
+          if (W === this.player) this.celebrate(W, face, rgt);
         }
         if (this.phaseT > 6) {
           if (this.cfg.title && W === this.player) this.startBelt();
@@ -826,6 +837,7 @@ export class Fight {
     P.update(dt); A.update(dt);
     this.updateRef(dt);
     this.coachP.update(rdt); this.coachA.update(rdt);
+    for (const g of this.extras) if (g.root.visible) g.update(rdt);
     // pelatih menghadap ring
     if (this.phase === 'fight' || this.phase === 'ready') {
       for (const [c, sp] of [[this.coachP, this.coachSpot.p], [this.coachA, this.coachSpot.a]]) {
@@ -846,7 +858,7 @@ export class Fight {
     this.phase = 'corner'; this.phaseT = 0; this.cornerT = 15; this.camMode = 'corner';
     for (const [c, pos] of [[P, cp.p], [A, cp.a]]) {
       c.pos.set(pos.x, 0, pos.z); c.yaw = Math.atan2(-pos.x, -pos.z); c.anim.move.f = 0; c.anim.setBase('sitCorner');
-      c.restHp = c.maxHp * (0.08 + c.s.stamina / 1000);
+      c.restHp = c.maxHp * (0.08 + c.s.stamina / 1000) * (c.tactic === 'defend' ? 1.3 : 1);
     }
     for (const [co, f] of [[this.coachP, P], [this.coachA, A]]) {
       co.pos.y = 0; co.yaw = Math.atan2(f.pos.x - co.pos.x, f.pos.z - co.pos.z); co.anim.setBase('massage');
@@ -857,10 +869,12 @@ export class Fight {
     this.ui.cornerPanel(this, (tac) => { P.tactic = tac; }, () => this.leaveCorner());
     audio.setCrowd(this.crowdBase * 0.6, 0.05);
     setTimeout(() => { if (this.phase === 'corner') P.anim.play('drink', 1.6); }, 1500);
+    if (this.ringGirl) { this.ringGirl.root.visible = true; this.ringGirl.J.setCard && this.ringGirl.J.setCard('RONDE ' + (this.round + 1)); this.ringGirl.anim.setBase('ringCard'); }
   }
   leaveCorner() {
     if (this.phase !== 'corner') return;
     this.ui.hideCorner();
+    if (this.ringGirl) this.ringGirl.root.visible = false;
     this.stoolP.visible = this.stoolA.visible = false;
     for (const co of [this.coachP, this.coachA]) co.anim.setBase('coachIdle');
     this.coachP.pos.copy(this.coachSpot.p); this.coachA.pos.copy(this.coachSpot.a);
@@ -869,6 +883,27 @@ export class Fight {
     this.camInit = false;
     this.beginRound();
     this.ui.coachSay(this.player.tactic === 'attack' ? 'Ingat: tekan terus dari awal ronde!' : this.player.tactic === 'defend' ? 'Ingat: jaga guard, cari counter!' : 'Ingat: tetap tenang dan pakai jab!');
+  }
+
+  // ring girl & pacar naik ke ring untuk foto bersama juara
+  celebrate(W, face, rgt) {
+    if (this.celebrated) return; this.celebrated = true;
+    const D = this.camDir();
+    const back = D.clone().multiplyScalar(-0.25);
+    const mk = (app, outfit, pose, side, dist) => {
+      const p = new Person(app, outfit, pose);
+      p.pos.copy(W.pos).addScaledVector(rgt, side * dist).add(back); p.pos.y = 0; p.yaw = face + side * -0.35;
+      this.scene.add(p.root); this.extras.push(p); return p;
+    };
+    if (this.ringGirl) this.ringGirl.root.visible = false;
+    this.cheer1 = mk(ringGirlApp(this.girlSeed + 1), 'ringgirl', 'ringPose', -1, this.cfg.partner ? 1.15 : 0.75);
+    this.cheer2 = mk(ringGirlApp(this.girlSeed + 2), 'ringgirl', 'ringSide', 1, 0.62);
+    if (this.cfg.partner) {
+      const pt = mk(this.cfg.partner, 'dress', 'selfie', -1, 0.42);
+      pt.pos.add(D.clone().multiplyScalar(0.2));
+      this.ui.toast(`${this.cfg.partnerName || 'Pacarmu'} naik ke ring untuk foto bareng!`, 2600);
+    }
+    this.fx && this.fx.flashes && (this.fx.flashes = 1);
   }
 
   startBelt() {
@@ -983,6 +1018,6 @@ export class Fight {
   dispose() {
     this.fx.clear();
     this.arena.dispose();
-    for (const c of [this.player, this.ai, this.ref, this.coachP, this.coachA]) if (c) disposeObject(c.root);
+    for (const c of [this.player, this.ai, this.ref, this.coachP, this.coachA, ...(this.extras || [])]) if (c) disposeObject(c.root);
   }
 }

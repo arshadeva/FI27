@@ -1,6 +1,6 @@
 // Adegan sinematik pra-tanding: Konferensi Pers & Timbang Badan
 import * as THREE from 'three';
-import { buildFighter, Animator, mat, GFX, disposeObject } from './fighter.js';
+import { buildFighter, Animator, mat, GFX, disposeObject, ringGirlApp } from './fighter.js';
 import { textTexture } from './arena.js';
 import { createCrowd } from './crowd.js';
 import { audio } from './audio.js';
@@ -206,24 +206,30 @@ export class PressConference extends Cutscene {
         this.shot(V(0.55, 1.32, -0.35), V(1.3, 1.25, -1.85), 0.6);
         if (T > 3.2) this.next();
         break;
-      case 2:
-        if (first) {
-          this.cut(V(-0.4, 1.35, -0.2), V(-1.3, 1.25, -1.85));
-          ui.caption('MC', `${p.name}, apa tanggapanmu?`);
-          this.choiceMade = false;
+      case 2: {
+        // sesi tanya-jawab: 3 pertanyaan wartawan, tiap jawaban punya efek & reaksi lawan
+        if (!this.qs) { this.qs = pressQuestions(this.cfg); this.qi = 0; this.qPhase = 0; this.qT = 0; this.effects = { fame: 0, xp: 0, followers: 0, answers: [] }; }
+        const q = this.qs[this.qi];
+        this.qT += dt;
+        if (this.qPhase === 0) {
+          this.qPhase = 1; this.qT = 0; this.choiceMade = false;
+          this.cut(V(0, 1.7, 2.2), V(-1.3, 1.2, -1.85));
+          ui.caption(q.who, q.q.replace('{p}', p.name).replace('{o}', o.name));
+          this.flashes.rate = 6;
           setTimeout(() => {
-            if (this.step !== 2 || this.finished) return;
-            ui.choice('Pilih jawabanmu', [
-              { label: 'Hormat', text: '"Saya hormati dia. Kita buktikan di ring."', icon: 'heart' },
-              { label: 'Percaya Diri', text: '"Saya sudah latihan keras. Malam itu milik saya!"', icon: 'star' },
-              { label: 'Provokasi', text: '"Siapkan tandu buat dia!"', icon: 'fire' },
-            ], (i) => this.answer(i));
-          }, 900);
+            if (this.step !== 2 || this.finished || this.qs[this.qi] !== q) return;
+            ui.choice('Jawabanmu (' + (this.qi + 1) + '/' + this.qs.length + ')', q.a.map(a => ({ label: a.l, text: a.t.replace('{o}', o.name), icon: a.i })), (i) => this.answer(i));
+          }, 1100);
+        } else if (this.qPhase === 1) {
+          this.shot(V(-0.55, 1.32, -0.35), V(-1.3, 1.25, -1.85), 0.6);
+          if (this.qT > 14 && !this.choiceMade) { ui.hideChoice(); this.answer(0); }
+          if (this.choiceMade && this.qT - this.answerT > 2.8) { this.qPhase = 2; this.qT = 0; this.reactOpp(); }
+        } else if (this.qPhase === 2) {
+          this.shot(V(0.55, 1.32, -0.35), V(1.3, 1.25, -1.85), 0.6);
+          if (this.qT > 2.6) { this.qi++; this.qPhase = 0; if (this.qi >= this.qs.length) this.next(); }
         }
-        this.shot(V(-0.55, 1.32, -0.35), V(-1.3, 1.25, -1.85), 0.6);
-        if (T > 12 && !this.choiceMade) { ui.hideChoice(); this.answer(1); }
-        if (this.choiceMade && T - this.answerT > 3) this.next();
         break;
+      }
       case 3:
         if (first) {
           ui.caption('MC', 'Silakan berdiri untuk FACE OFF!');
@@ -247,16 +253,93 @@ export class PressConference extends Cutscene {
     }
   }
   answer(i) {
-    this.choiceMade = true; this.answerT = this.stepT;
-    const ui = this.game.ui, p = this.cfg.player;
-    const lines = ['"Saya hormati dia. Kita buktikan di ring."', '"Saya sudah latihan keras. Malam itu milik saya!"', '"Siapkan tandu buat dia!"'];
-    ui.caption(p.name, lines[i]);
-    this.pa.anim.play(i === 2 ? 'point' : 'talk', 2.4);
-    if (i === 2) { audio.ooh(); this.flashes.rate = 10; this.oa.anim.play('point', 2); }
-    else if (i === 1) audio.cheer(0.4, 1.5);
-    this.effects = [{ fame: 1, xp: 1 }, { fame: 3 }, { fame: 6, aiAggro: true }][i];
-    this.effects.pressChoice = ['Hormat', 'Percaya Diri', 'Provokasi'][i];
+    if (this.choiceMade) return;
+    this.choiceMade = true; this.answerT = this.qT;
+    const ui = this.game.ui, p = this.cfg.player, o = this.cfg.opponent;
+    const a = this.qs[this.qi].a[i];
+    this.lastAns = a;
+    ui.caption(p.name, a.t.replace('{o}', o.name));
+    const anim = { hormat: 'talk', pede: 'talk', provok: 'point', lucu: 'talk', bijak: 'talk', dingin: 'talk' }[a.k] || 'talk';
+    this.pa.anim.play(anim, 2.4);
+    if (a.k === 'provok') { audio.ooh(); this.flashes.rate = 11; }
+    else if (a.k === 'lucu') audio.cheer(0.3, 1.2);
+    else if (a.k === 'pede') audio.cheer(0.35, 1.3);
+    const e = this.effects;
+    e.fame += a.f || 0; e.xp += a.x || 0; e.followers += a.fl || 0;
+    if (a.k === 'provok') e.aiAggro = true;
+    e.answers.push(a.l);
+    e.pressChoice = a.l;
   }
+  reactOpp() {
+    const ui = this.game.ui, o = this.cfg.opponent, k = this.lastAns ? this.lastAns.k : 'hormat';
+    const R = {
+      hormat: ['"Respek. Tapi di ring nanti saya gak kenal teman."', '"Saya juga hormati dia. Semoga dia siap."', '"Kata-kata manis gak akan nolong kamu nanti."'],
+      pede: ['"Pede boleh, tapi jangan kebablasan."', '"Kita lihat siapa yang tersenyum di akhir."', '"Latihan keras? Saya latihan dua kali lebih keras."'],
+      provok: ['"Ngomong doang gampang! Buktikan!"', '"Kamu bakal nyesel ngomong gitu."', '"Tandunya buat kamu sendiri, bro!"', '"Hahaha... lucu. Sampai ketemu di ring."'],
+      lucu: ['"Hahaha, oke oke. Tapi saya serius."', '"Bercanda terus, nanti nangis."', '"Dia pelawak atau petarung sih?"'],
+      bijak: ['"Bagus. Saya juga bertarung buat keluarga."', '"Jawaban yang dewasa. Tapi saya tetap menang."', '"..."'],
+      dingin: ['"Diam-diam menghanyutkan, ya?"', '"Gak usah sok misterius."', '"Tatapannya doang yang serem."'],
+    }[k] || ['"Kita lihat nanti."'];
+    ui.caption(o.name, pick(R));
+    this.oa.anim.play(k === 'provok' ? 'point' : 'talk', 2.2);
+    if (k === 'provok') this.flashes.rate = 9;
+  }
+}
+
+const PRESS_Q = [
+  { who: 'Wartawan', q: '{p}, bagaimana persiapanmu menghadapi {o}?', a: [
+    { l: 'Percaya Diri', t: '"Camp saya sempurna. Saya di kondisi terbaik sepanjang karier!"', i: 'star', k: 'pede', f: 3, fl: 300 },
+    { l: 'Rendah Hati', t: '"Saya latihan seperti biasa. Hormat untuk {o}."', i: 'heart', k: 'hormat', f: 1, x: 2, fl: 120 },
+    { l: 'Provokasi', t: '"Persiapan? Buat lawan kayak dia? Pemanasan aja cukup."', i: 'fire', k: 'provok', f: 6, fl: 700 },
+    { l: 'Dingin', t: '"...Kalian lihat aja nanti malam."', i: 'shield', k: 'dingin', f: 2, fl: 250 },
+  ] },
+  { who: 'Wartawan TV', q: 'Banyak yang bilang {o} lebih unggul. Tanggapanmu?', a: [
+    { l: 'Tenang', t: '"Di atas kertas boleh. Tapi pertarungan bukan di kertas."', i: 'star', k: 'bijak', f: 2, x: 1, fl: 200 },
+    { l: 'Panas', t: '"Unggul apanya? Dia belum pernah kena pukulan saya!"', i: 'fire', k: 'provok', f: 5, fl: 600 },
+    { l: 'Bercanda', t: '"Unggul? Unggul gantengnya, mungkin. Hahaha!"', i: 'mic', k: 'lucu', f: 3, fl: 500 },
+    { l: 'Hormat', t: '"Dia memang hebat. Makanya saya pengin lawan dia."', i: 'heart', k: 'hormat', f: 1, x: 2, fl: 150 },
+  ] },
+  { who: 'Jurnalis Olahraga', q: 'Prediksimu? Menang KO atau angka?', a: [
+    { l: 'KO Ronde 1', t: '"KO ronde pertama. Catat itu!"', i: 'fire', k: 'pede', f: 5, fl: 650 },
+    { l: 'Realistis', t: '"Yang penting menang. Cara menangnya biar ring yang jawab."', i: 'star', k: 'bijak', f: 2, x: 2, fl: 180 },
+    { l: 'Provokasi', t: '"Prediksi saya: {o} pulang naik ambulans."', i: 'fire', k: 'provok', f: 7, fl: 900 },
+    { l: 'Bercanda', t: '"Prediksi saya habis ini makan nasi padang. Menang dulu tapi."', i: 'mic', k: 'lucu', f: 3, fl: 450 },
+  ] },
+  { who: 'Vlogger', q: 'Pesan buat fans dan followers kamu?', a: [
+    { l: 'Terima Kasih', t: '"Terima kasih buat semua dukungan. Ini buat kalian!"', i: 'heart', k: 'hormat', f: 2, fl: 800 },
+    { l: 'Semangat', t: '"Nyalakan TV kalian, ini bakal jadi malam bersejarah!"', i: 'star', k: 'pede', f: 3, fl: 700 },
+    { l: 'Promosi', t: '"Follow FI-Gram saya, nanti ada giveaway sarung tangan!"', i: 'mic', k: 'lucu', f: 2, fl: 1400 },
+    { l: 'Indonesia', t: '"Ini buat Indonesia. Merah putih di atas segalanya!"', i: 'heart', k: 'bijak', f: 4, fl: 1000 },
+  ] },
+  { who: 'Wartawan', q: 'Gimana rasanya bertarung di depan publik sebesar ini?', a: [
+    { l: 'Santai', t: '"Makin rame makin semangat. Saya hidup buat momen ini."', i: 'star', k: 'pede', f: 3, fl: 350 },
+    { l: 'Jujur', t: '"Deg-degan pasti. Tapi itu tanda saya siap."', i: 'heart', k: 'bijak', f: 1, x: 3, fl: 200 },
+    { l: 'Sombong', t: '"Mereka semua datang buat lihat saya, bukan dia."', i: 'fire', k: 'provok', f: 5, fl: 550 },
+    { l: 'Bercanda', t: '"Rasanya kayak kondangan, cuma bedanya ada yang dipukulin."', i: 'mic', k: 'lucu', f: 3, fl: 500 },
+  ] },
+  { who: 'Wartawan Gosip', q: 'Katanya kamu lagi dekat sama seseorang, benar?', a: [
+    { l: 'Senyum', t: '"Hehe... no comment. Fokus ke pertarungan dulu."', i: 'mic', k: 'lucu', f: 2, fl: 600 },
+    { l: 'Akui', t: '"Iya, dia penyemangat saya. Nanti dia ada di ring side!"', i: 'heart', k: 'hormat', f: 3, fl: 900 },
+    { l: 'Tegas', t: '"Pertanyaan berikutnya. Saya di sini buat bertarung."', i: 'shield', k: 'dingin', f: 1, x: 1, fl: 150 },
+    { l: 'Gombal', t: '"Dekat sama sabuk juara, itu pasti."', i: 'star', k: 'pede', f: 3, fl: 500 },
+  ] },
+  { who: 'Jurnalis Senior', q: '{o} bilang kamu cuma beruntung selama ini. Ada jawaban?', a: [
+    { l: 'Panas', t: '"Beruntung? Nanti saya tunjukkan keberuntungan di mukanya."', i: 'fire', k: 'provok', f: 6, fl: 750 },
+    { l: 'Dewasa', t: '"Hasil gak bohong. Biar rekor yang bicara."', i: 'star', k: 'bijak', f: 3, x: 2, fl: 300 },
+    { l: 'Cuek', t: '"Saya gak dengar. Dia siapa ya?"', i: 'shield', k: 'dingin', f: 4, fl: 500 },
+    { l: 'Bercanda', t: '"Iya, beruntung punya tangan sekeras ini."', i: 'mic', k: 'lucu', f: 3, fl: 450 },
+  ] },
+  { who: 'Wartawan', q: 'Untuk siapa kemenangan ini kamu persembahkan?', a: [
+    { l: 'Keluarga', t: '"Buat keluarga saya. Mereka alasan saya bertarung."', i: 'heart', k: 'bijak', f: 2, x: 2, fl: 400 },
+    { l: 'Pelatih', t: '"Buat pelatih dan tim saya yang kerja keras di belakang."', i: 'heart', k: 'hormat', f: 1, x: 3, fl: 250 },
+    { l: 'Diri Sendiri', t: '"Buat diri saya sendiri. Saya yang berdarah di ring."', i: 'fire', k: 'pede', f: 3, fl: 350 },
+    { l: 'Haters', t: '"Buat semua yang dulu meremehkan saya. Lihat sekarang!"', i: 'fire', k: 'provok', f: 5, fl: 700 },
+  ] },
+];
+function pressQuestions(cfg) {
+  const pool = PRESS_Q.slice();
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  return pool.slice(0, 3);
 }
 
 // ============ TIMBANG BADAN ============
@@ -286,6 +369,9 @@ export class WeighIn extends Cutscene {
     this.pa = this.add(new Actor(p.app, 'weigh', 'stand', true)); this.pa.pos.set(-2.6, 0.5, -1.3); this.pa.yaw = Math.PI / 2;
     this.oa = this.add(new Actor(o.app, 'weigh', 'stand', true)); this.oa.pos.set(2.6, 0.5, -1.3); this.oa.yaw = -Math.PI / 2;
     this.off = this.add(new Actor({ skin: '#b07446', hair: 'cepak', hairColor: '#222', beard: 'none', height: 172, weight: 75 }, 'ref', 'handsHips')); this.off.pos.set(0.9, 0.5, -2.1); this.off.yaw = 0;
+    // ring girl menemani di samping timbangan
+    const gi = Math.floor(Math.random() * 5);
+    this.girls = [0, 1].map(k => { const g = this.add(new Actor(ringGirlApp(gi + k), 'ringgirl', k ? 'ringSide' : 'ringPose')); g.pos.set(k ? 0.78 : -0.78, 0.5, -1.8); g.yaw = k ? -0.25 : 0.25; g.anim.time = k * 1.7; return g; });
     const pts = makeAudience(this.scene, 3, 14, 2.9, true, this);
     this.flashes = new Flashes(this.scene, pts); this.flashes.rate = 3;
     audio.setCrowd(0.45, 0.2);
@@ -311,6 +397,7 @@ export class WeighIn extends Cutscene {
       ui.caption('Petugas', `${name}: ${w} kg — RESMI!`);
       audio.say(`${name}, ${Math.round(w)} kilogram`, 1, 0.8); audio.cheer(0.6, 2); this.flashes.rate = 8;
       actor.anim.setBase('flex'); actor.anim.play('flexShow', 2.4); this.off.anim.play('clap', 1);
+      if (this.girls) { this.girls[0].anim.play('blowKiss', 1.4); this.girls[1].anim.play('ringWave', 1.6); }
     }
     if (T > 3 && T < 5.5) { /* pose */ }
   }

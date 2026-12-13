@@ -114,14 +114,12 @@ export class UI {
       <div class="fbox">
         <div class="fname">${flag(p.country)} ${esc(p.name)}<small>${esc(styleById(p.style).name)}</small></div>
         <div class="hp"><i class="lag" id="hpLagP"></i><i class="cur" id="hpP"></i></div>
-        <div class="st"><i id="stP"></i></div>
         <div class="sp" id="spP">${'<i></i>'.repeat(5)}</div>
       </div>
       <div class="clock" id="clkBox"><div class="t" id="clk">90</div><div class="rd" id="rnd">RONDE 1</div></div>
       <div class="fbox r">
         <div class="fname"><small>${esc(styleById(o.style).name)}</small>${esc(o.name)} ${flag(o.country)}</div>
         <div class="hp"><i class="lag" id="hpLagA"></i><i class="cur" id="hpA"></i></div>
-        <div class="st"><i id="stA"></i></div>
         <div class="sp" id="spA">${'<i></i>'.repeat(5)}</div>
       </div>
     </div>
@@ -135,7 +133,7 @@ export class UI {
     const sb = document.createElement('button'); sb.className = 'pausebtn statbtn'; sb.innerHTML = icon('stats');
     sb.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); this.game.pause(true); });
     this.hud.appendChild(sb);
-    this.h = { hpP: $('hpP'), hpA: $('hpA'), lagP: $('hpLagP'), lagA: $('hpLagA'), stP: $('stP'), stA: $('stA'), spP: $('spP').children, spA: $('spA').children, clk: $('clk'), rnd: $('rnd'), clkBox: $('clkBox') };
+    this.h = { hpP: $('hpP'), hpA: $('hpA'), lagP: $('hpLagP'), lagA: $('hpLagA'), spP: $('spP').children, spA: $('spA').children, clk: $('clk'), rnd: $('rnd'), clkBox: $('clkBox') };
     this.last = {};
     this.showHud(false);
   }
@@ -151,7 +149,6 @@ export class UI {
     this._set(h.hpP, 'hpP', Math.max(0, P.hp / P.maxHp)); this._set(h.lagP, 'lagP', Math.max(0, P.hp / P.maxHp));
     this._set(h.hpA, 'hpA', Math.max(0, A.hp / A.maxHp)); this._set(h.lagA, 'lagA', Math.max(0, A.hp / A.maxHp));
     h.hpP.classList.toggle('low', P.hp < P.maxHp * 0.3); h.hpA.classList.toggle('low', A.hp < A.maxHp * 0.3);
-    this._set(h.stP, 'stP', P.stam / 100); this._set(h.stA, 'stA', A.stam / 100);
     for (let i = 0; i < 5; i++) { h.spP[i].classList.toggle('on', P.sp >= (i + 1) * 20); h.spA[i].classList.toggle('on', A.sp >= (i + 1) * 20); }
     const c = Math.ceil(f.clock);
     if (this.last.clk !== c) { this.last.clk = c; h.clk.textContent = `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`; h.clkBox.classList.toggle('warn', c <= 10 && f.phase === 'fight'); }
@@ -192,7 +189,6 @@ export class UI {
     const P = f.player, A = f.ai;
     const lead = P.stats.dmg - A.stats.dmg;
     const tips = [];
-    if (P.stam < 50) tips.push('Napasmu berat. Jangan buang pukulan, pilih momen.');
     if (A.stats.type.hook.l + A.stats.type.upper.l > 3) tips.push('Pukulan beratnya sering masuk. Angkat guard lebih tinggi!');
     if (P.stats.thrown && P.stats.landed / P.stats.thrown < 0.35) tips.push('Akurasimu rendah. Dekati dulu, baru lepaskan kombinasi.');
     if (A.hp < A.maxHp * 0.45) tips.push('Dia mulai goyah! Ronde ini kesempatanmu!');
@@ -208,10 +204,10 @@ export class UI {
       </div>
       <div class="panel cside">
         <div class="ch2">${icon('whistle')} INSTRUKSI PELATIH</div>
-        <button class="tac ${P.tactic === 'attack' ? 'on' : ''}" data-t="attack">${icon('fire')}<span><b>Serang</b><small>Damage +12%, stamina lebih boros</small></span></button>
+        <button class="tac ${P.tactic === 'attack' ? 'on' : ''}" data-t="attack">${icon('fire')}<span><b>Serang</b><small>Damage +12%, pertahanan lebih terbuka</small></span></button>
         <button class="tac ${P.tactic === 'normal' ? 'on' : ''}" data-t="normal">${icon('star')}<span><b>Seimbang</b><small>Main normal sesuai rencana</small></span></button>
-        <button class="tac ${P.tactic === 'defend' ? 'on' : ''}" data-t="defend">${icon('shield')}<span><b>Bertahan</b><small>Blok lebih kuat, stamina cepat pulih</small></span></button>
-        <div class="cbar"><div>${icon('heart')} Darah <b id="cHp"></b></div><div>${icon('bolt')} Stamina <b id="cSt"></b></div></div>
+        <button class="tac ${P.tactic === 'defend' ? 'on' : ''}" data-t="defend">${icon('shield')}<span><b>Bertahan</b><small>Blok lebih kuat, darah pulih lebih banyak</small></span></button>
+        <div class="cbar"><div>${icon('heart')} Darah <b id="cHp"></b></div></div>
         <button class="btn gold cgo" id="cGo">${icon('play')} LANJUT RONDE ${f.round + 1} <span id="cT">15</span></button>
       </div>`;
     el.querySelectorAll('.tac').forEach(b => b.addEventListener('click', () => {
@@ -225,7 +221,7 @@ export class UI {
   cornerTimer(n) {
     const t = $('cT'); if (t) t.textContent = n;
     const f = this.cornerF;
-    if (f && $('cHp')) { $('cHp').textContent = Math.round(f.player.hp / f.player.maxHp * 100) + '%'; $('cSt').textContent = Math.round(f.player.stam) + '%'; }
+    if (f && $('cHp')) { $('cHp').textContent = Math.round(f.player.hp / f.player.maxHp * 100) + '%'; }
   }
   hideCorner() { const c = $('corner'); if (c) c.remove(); }
 

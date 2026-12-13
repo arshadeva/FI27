@@ -93,7 +93,7 @@ export function buildArena(type = 'pro', o = {}) {
   sun.target.position.set(0, 0, 0);
   if (GFX.shadows) {
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(GFX.quality === 'high' ? 2048 : 1024, GFX.quality === 'high' ? 2048 : 1024);
     const sc = sun.shadow.camera; sc.left = -4.8; sc.right = 4.8; sc.top = 4.8; sc.bottom = -4.8; sc.near = 2; sc.far = 25;
     sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.02;
   }

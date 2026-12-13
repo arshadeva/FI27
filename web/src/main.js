@@ -8,6 +8,9 @@ import { Fight } from './fight.js';
 import { UI, Controls, esc, statsTable, logList } from './ui.js';
 import { icon, flag } from './icons.js';
 import { PressConference, WeighIn } from './cinematics.js';
+import { World } from './world.js';
+import { openPhone } from './phone.js';
+import * as Life from './life.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   COUNTRIES, countryById, STYLES, styleById, HAIR, BEARD, FACES, BROWS, EYES, GENDERS, SKINS, HAIRCOL, KITCOL, TIERS, BYON_EVENTS, BYON_CHATS,
@@ -15,12 +18,12 @@ import {
   randomAppearance, pick, rand, clamp,
 } from './data.js';
 
-const VERSION = '1.4.0';
-const STAT_NAMES = { power: 'Kekuatan', speed: 'Kecepatan', stamina: 'Stamina', defense: 'Pertahanan', chin: 'Daya Tahan', technique: 'Teknik' };
+const VERSION = '1.5.0';
+const STAT_NAMES = { power: 'Kekuatan', speed: 'Kecepatan', stamina: 'Pemulihan', defense: 'Pertahanan', chin: 'Daya Tahan', technique: 'Teknik' };
 const TRAIN = [
   { k: 'power', name: 'Angkat Beban', ic: 'dumbbell', d: 'Pukulan & tendangan makin keras.' },
   { k: 'speed', name: 'Skipping & Sprint', ic: 'bolt', d: 'Serangan lebih cepat, gerak lincah.' },
-  { k: 'stamina', name: 'Lari Pagi', ic: 'walk', d: 'Stamina pulih lebih cepat.' },
+  { k: 'stamina', name: 'Lari Pagi', ic: 'walk', d: 'Darah pulih lebih banyak saat istirahat antar ronde.' },
   { k: 'defense', name: 'Sparring Bertahan', ic: 'shield', d: 'Blok lebih kuat & AI lebih sulit tembus.' },
   { k: 'chin', name: 'Latihan Leher & Core', ic: 'heart', d: 'Darah lebih banyak, susah di-KO.' },
   { k: 'technique', name: 'Drill Teknik', ic: 'star', d: 'Peluang pukulan telak (kritikal).' },
@@ -104,7 +107,7 @@ class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = GFX.shadows;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = GFX.quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 160);
     try {
       const pm = new THREE.PMREMGenerator(this.renderer);
@@ -147,7 +150,7 @@ class Game {
     GFX.quality = q; GFX.shadows = q !== 'low';
     const r = this.settings.res || 'auto';
     // otomatis: tajam sesuai layar HP (maks 1080p), ringan di HP kentang
-    this.targetH = r === '1080p' ? 1080 : r === '720p' ? 720 : (q === 'low' ? 720 : 1080);
+    this.targetH = r === '1440p' ? 1440 : r === '1080p' ? 1080 : r === '720p' ? 720 : (q === 'low' ? 720 : q === 'high' ? 1440 : 1080);
   }
   applyAudio() {
     const s = this.settings;
@@ -203,6 +206,9 @@ class Game {
       if (this.cut) {
         this.cut.update(dt);
         if (this.cut) this.renderer.render(this.cut.scene, this.camera);
+      } else if (this.world) {
+        this.world.update(dt);
+        if (this.world) this.renderer.render(this.world.scene, this.camera);
       } else if (this.fight) {
         if (!this.paused) {
           this.fight.input(this.controls.state);
@@ -260,7 +266,7 @@ class Game {
           <div class="menu-list">
             ${last ? `<button class="mbtn" data-a="continue"><span class="ic">${icon('play')}</span><span>Lanjutkan<small>Slot ${last} • ${esc(Save.load(last).fighter.name)}</small></span></button>` : ''}
             <button class="mbtn" data-a="new"><span class="ic">${icon('plus')}</span><span>New Game<small>Mode Karir: dari Tarkam sampai Legenda Dunia</small></span></button>
-            <button class="mbtn ${any ? '' : 'dis'}" data-a="load"><span class="ic">${icon('folder')}</span><span>Load Data<small>Muat karir yang tersimpan</small></span></button>
+            <button class="mbtn" data-a="load"><span class="ic">${icon('folder')}</span><span>Load Data<small>${any ? 'Muat karir / pulihkan backup' : 'Pulihkan dari file backup'}</small></span></button>
             <button class="mbtn" data-a="byon"><span class="ic">${icon('fire')}</span><span>Mode Nyali Combat<small>Tarung showbiz ala BYON</small></span></button>
             <button class="mbtn" data-a="quick"><span class="ic">${icon('swords')}</span><span>Tarung Cepat<small>Pertarungan bebas tanpa karir</small></span></button>
             <button class="mbtn" data-a="settings"><span class="ic">${icon('gear')}</span><span>Pengaturan</span></button>
@@ -292,14 +298,19 @@ class Game {
       return `<div class="panel slot" data-a="pick" data-n="${n}">
         <div class="sn">SLOT ${n}</div>
         <div class="nm">${flag(c.id)} ${esc(s.fighter.name)}</div>
-        <div class="info">"${esc(s.fighter.nick)}"<br>${esc(styleById(s.fighter.style).name)} • OVR ${overall(s.fighter.stats)}<br>Kelas: <b>${t.short}</b><br>Rekor: ${s.record.w}-${s.record.l} (${s.record.ko} KO)<br>Uang: ${formatRp(s.money)}<br><span style="opacity:.6">Minggu ${s.week} • ${new Date(s.savedAt).toLocaleString('id-ID')}</span></div>
+        <div class="info">"${esc(s.fighter.nick)}"<br>${esc(styleById(s.fighter.style).name)} • OVR ${overall(s.fighter.stats)}<br>Kelas: <b>${t.short}</b><br>Rekor: ${s.record.w}-${s.record.l} (${s.record.ko} KO)<br>Uang: ${formatRp(s.money)}<br><span style="opacity:.6">${s.life ? 'Umur ' + (Life.START_AGE + Math.floor(s.life.weeks / 52)) + ' • ' + Life.fmtFollowers(s.life.followers) + ' followers' : 'Minggu ' + s.week} • ${new Date(s.savedAt).toLocaleString('id-ID')}</span></div>
         <div class="row"><button class="btn ghost" data-a="del" data-n="${n}" style="font-size:.75em">Hapus</button></div>
       </div>`;
     }).join('');
     this.ui.screen(`<div class="screen dimfull" style="flex-direction:column">
-      <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>${mode === 'new' ? 'New Game <b>• Pilih Slot</b>' : 'Load <b>Data</b>'}</h1></div>
-      <div class="slots">${cards}</div></div>`, {
+      <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>${mode === 'new' ? 'New Game <b>• Pilih Slot</b>' : 'Load <b>Data</b>'}</h1><div class="sp"></div>
+        <button class="btn ghost" data-a="exp" style="font-size:.75em">${icon('save')} Backup (Ekspor)</button><button class="btn gold" data-a="imp" style="font-size:.75em">${icon('folder')} Pulihkan (Impor)</button></div>
+      <div class="slots">${cards}</div>
+      <div style="text-align:center;opacity:.6;font-size:.75em;padding-bottom:.8em">Sebelum hapus / update game, tekan <b>Backup (Ekspor)</b> dan simpan filenya. Setelah install ulang, tekan <b>Pulihkan (Impor)</b> lalu pilih file tersebut. <a data-a="paste" style="text-decoration:underline">Pakai kode teks</a></div></div>`, {
       back: () => this.title(),
+      exp: () => this.exportBackup(),
+      imp: () => this.importBackup(),
+      paste: () => this.pasteBackup(),
       pick: (d) => {
         const n = +d.n, s = Save.load(n);
         if (mode === 'load') { if (s) this.loadSlot(n); return; }
@@ -430,6 +441,7 @@ class Game {
     d.stats = this.previewStats();
     d.record = { w: 0, l: 0, ko: 0 };
     this.career = newCareer(JSON.parse(JSON.stringify(d)));
+    Life.ensureLife(this.career);
     this.slot = this.creatorSlot;
     this.saveCareer(true);
     audio.confirm();
@@ -444,6 +456,9 @@ class Game {
   hub() {
     const c = this.career; if (!c) return this.title();
     const f = c.fighter, t = TIERS[c.tier];
+    const L = Life.ensureLife(c);
+    if (this.lifeEvents && this.lifeEvents.length) { const ev = this.lifeEvents; this.lifeEvents = null; setTimeout(() => this.ui.toast(ev.slice(0, 4).join(' • '), 4200), 600); }
+    if (!L.retired && Life.mustRetire(c)) { setTimeout(() => this.retireScreen(true), 50); }
     this.menu.setVenue(t.venue); this.menu.setView('hub'); this.menu.setFighter(f);
     audio.startMusic('menu'); audio.setCrowd(0.12, 0.03);
     this.backFn = () => this.askMenu();
@@ -456,7 +471,8 @@ class Game {
       <div class="hubtop">
         <div><div class="nm">${flag(cc.id)} ${esc(f.name)}</div><div style="opacity:.75;font-size:.85em">"${esc(f.nick)}" • ${esc(styleById(f.style).name)} • OVR <b>${overall(f.stats)}</b></div></div>
         <span class="tag">${t.short}</span>
-        <div class="money"><b>${formatRp(c.money)}</b><div style="font-size:.75em;opacity:.7">Minggu ${c.week} • Popularitas ${c.fame} • Slot ${this.slot}</div></div>
+        <div class="money"><b>${formatRp(c.money)}</b><div style="font-size:.75em;opacity:.7">${Life.dateLabel(c)} • ${Life.fmtFollowers(L.followers)} followers • Slot ${this.slot}</div></div>
+        ${!L.retired && Life.canRetire(c) ? `<button class="btn ghost" data-a="retire" style="font-size:.75em">PENSIUN</button>` : ''}
       </div>
       <div class="hubbody">
         <div class="hubleft">
@@ -467,29 +483,138 @@ class Game {
             <div style="font-size:.75em;opacity:.7;margin-top:.3em">${c.titles.length ? icon('trophy') + ' ' + c.titles.map(esc).join(', ') : 'Belum ada gelar'}</div>
           </div>
         </div>
-        <div class="hubright" style="grid-template-columns:1fr 1fr 1fr">
-          <div class="panel card next" data-a="fight" style="grid-column:1 / span 3">
+        <div class="hubright" style="grid-template-columns:1fr 1fr 1fr 1fr">
+          ${L.retired ? `<div class="panel card next" data-a="legacy" style="grid-column:1 / span 4"><h3>${icon('trophy')} SUDAH PENSIUN • ${esc(Life.legacy(c).rank)}</h3><p style="opacity:.9">Kamu pensiun di umur ${Life.age(c)} dengan rekor ${c.record.w}-${c.record.l}. Nikmati hidup di kota bersama keluarga!</p><button class="btn gold" style="position:absolute;right:1em;bottom:1em">LIHAT WARISAN ${icon('next')}</button></div>` : `<div class="panel card next" data-a="fight" style="grid-column:1 / span 4">
             <h3>${opp.champion ? icon('belt') + ' PERTARUNGAN GELAR' : 'PERTANDINGAN BERIKUTNYA'} • ${esc(t.name)}</h3>
             <div class="vs"><div class="o">${flag(oc.id)} ${esc(opp.name)}</div><span class="pill">"${esc(opp.nick)}"</span><span class="pill">${esc(styleById(opp.style).name)}</span><span class="pill">OVR ${overall(opp.stats)}</span><span class="pill">Rekor ${opp.record.w}-${opp.record.l}</span></div>
             <p style="opacity:.9">Bayaran: <b style="color:#ffd24a">${formatRp(purse)}</b> • ${t.rounds} ronde • Lawan ${idx + 1}/${c.ladder.length}${opp.result === 'L' ? ' • <b>Ajang balas dendam!</b>' : ''}</p>
             <button class="btn gold" style="position:absolute;right:1em;bottom:1em">TARUNG ${icon('next')}</button>
-          </div>
+          </div>`}
           <div class="panel card" data-a="train"><h3>Latihan</h3><p>Poin latihan: <b style="color:#ffd24a">${c.xp}</b><br>Tingkatkan atribut petarung.</p><div class="big">${icon('dumbbell')}</div></div>
           <div class="panel card" data-a="ladder"><h3>Peringkat</h3><p>Tangga lawan ${esc(t.short)}.<br>Kalahkan juaranya!</p><div class="big">${icon('chart')}</div></div>
           <div class="panel card evt neon" data-a="byon" style="padding:1em"><h3>Nyali Combat</h3><p>Tarung showbiz bayaran besar!</p><div class="big">${icon('fire')}</div></div>
+          <div class="panel card evt" data-a="world" style="background:linear-gradient(160deg,rgba(20,90,60,.95),rgba(8,30,22,.95))"><h3>Kota</h3><p>Jalan-jalan bebas${L.partner ? ' bareng ' + esc(L.partner.name.split(' ')[0]) : ''}, beli rumah/mobil, kencan.</p><div class="big">${icon('walk')}</div></div>
+          <div class="panel card" data-a="phone"><h3>HP • FI-Gram</h3><p>${Life.fmtFollowers(L.followers)} followers${L.brandOffers.length ? ` • <b style="color:#ffd24a">${L.brandOffers.length} tawaran brand</b>` : ''}. DM, investasi, keluarga.</p><div class="big">${icon('camera')}</div></div>
           <div class="panel card" data-a="profile"><h3>Profil</h3><p>Statistik & riwayat tarung.</p><div class="big">${icon('user')}</div></div>
-          <div class="panel card" data-a="save"><h3>Simpan Data</h3><p>Simpan progres ke slot ${this.slot}.</p><div class="big">${icon('save')}</div></div>
-          <div class="panel card" data-a="menu"><h3>Menu Utama</h3><p>Kembali ke judul.</p><div class="big">${icon('home')}</div></div>
+          <div class="panel card" data-a="save"><h3>Simpan & Backup</h3><p>Slot ${this.slot}. Ekspor file backup.</p><div class="big">${icon('save')}</div></div>
         </div>
       </div></div>`, {
       fight: () => this.startCareerFight(opp, purse),
-      train: () => this.trainScreen(),
+      train: () => { this.trainBack = null; this.trainScreen(); },
+      world: () => this.openWorld(),
+      phone: () => openPhone(this, { onClose: () => this.hub() }),
+      retire: () => this.ui.modal('Pensiun?', `Umur ${Life.age(c)}. Setelah pensiun kamu tidak bisa bertarung lagi, tapi tetap bisa menikmati hidup di kota.`, [{ label: 'Belum', cls: 'ghost' }, { label: 'Pensiun', cls: 'gold', fn: () => this.retireScreen(false) }]),
+      legacy: () => this.retireScreen(false, true),
       ladder: () => this.ladderScreen(),
-      byon: () => this.byonScreen(true),
+      byon: () => L.retired ? this.ui.toast('Kamu sudah pensiun dari dunia tarung.') : this.byonScreen(true),
       profile: () => this.profileScreen(),
-      save: () => this.saveCareer(),
+      save: () => { this.saveCareer(); this.ui.modal('Simpan & Backup', `Progres tersimpan di slot ${this.slot}.<br><span style="opacity:.75;font-size:.85em">Ekspor file backup supaya data aman saat game dihapus / di-update. Pulihkan lewat menu Load Data → Pulihkan.</span>`, [{ label: 'Tutup', cls: 'ghost' }, { label: 'Ekspor Backup', cls: 'gold', fn: () => this.exportBackup() }, { label: 'Menu Utama', cls: 'ghost', fn: () => this.askMenu() }]); },
       menu: () => this.askMenu(),
     });
+  }
+
+  // ======== KOTA (open world) ========
+  openWorld() {
+    if (!this.career) return;
+    this.ui.fade(true); audio.stopMusic();
+    setTimeout(() => {
+      try { this.ui.clear(); this.world = new World(this); }
+      catch (e) { console.error(e); this.world = null; this.ui.toast('Gagal memuat kota'); this.hub(); }
+      this.ui.fade(false);
+    }, 380);
+  }
+  closeWorld(then) {
+    this.ui.fade(true);
+    setTimeout(() => {
+      const w = this.world; this.world = null;
+      try { if (w) w.dispose(); } catch (e) { console.error(e); }
+      this.ui.clearHud();
+      (then || (() => this.hub()))();
+      this.ui.fade(false);
+    }, 380);
+  }
+
+  // ======== PENSIUN ========
+  retireScreen(forced, view) {
+    const c = this.career, L = Life.ensureLife(c);
+    if (this.world) { this.closeWorld(() => this.retireScreen(forced, view)); return; }
+    if (!view) { L.retired = true; L.retiredAge = Life.age(c); this.saveCareer(true); }
+    const lg = Life.legacy(c);
+    this.backFn = () => this.hub();
+    audio.cheer && audio.cheer(0.5, 3);
+    this.ui.screen(`<div class="screen dimfull" style="flex-direction:column;align-items:center;justify-content:center">
+      <div class="panel" style="padding:1.6em 2.4em;width:70%;text-align:center">
+        <div style="opacity:.7;font-weight:800">${forced ? 'UMUR ' + Life.RETIRE_MAX + ' • WAKTUNYA GANTUNG SARUNG TANGAN' : 'UPACARA PENSIUN'}</div>
+        <h1 style="font-size:2.4em;font-weight:900;font-style:italic;color:#ffd24a;margin:.2em 0">${esc(lg.rank)}</h1>
+        <div style="font-size:1.2em;font-weight:900">${esc(c.fighter.name)} "${esc(c.fighter.nick)}"</div>
+        <div class="rew" style="margin:1em 0"><div>Rekor<b>${c.record.w}-${c.record.l}</b></div><div>KO<b>${c.record.ko}</b></div><div>Gelar<b>${c.titles.length}</b></div><div>Followers<b>${Life.fmtFollowers(L.followers)}</b></div><div>Kekayaan<b>${formatRp(lg.nw)}</b></div></div>
+        <div style="opacity:.85;line-height:1.6">${c.titles.length ? icon('trophy') + ' ' + c.titles.map(esc).join(', ') + '<br>' : ''}${L.partner ? `Pasangan: ${esc(L.partner.name)} (${L.partner.stage})` : 'Hidup sendiri'}${L.children.length ? ` • Anak: ${L.children.map(k => esc(k.name)).join(', ')}` : ''}<br>Skor warisan: <b>${lg.score}</b> • Pensiun di umur ${L.retiredAge || Life.age(c)}</div>
+        <div class="row" style="margin-top:1.2em;justify-content:center;gap:.8em"><button class="btn gold" data-a="ok">Lanjut Hidup di Kota ${icon('next')}</button><button class="btn ghost" data-a="exp">Ekspor Backup</button></div>
+      </div></div>`, { ok: () => this.hub(), exp: () => this.exportBackup() });
+  }
+
+  // ======== BACKUP SAVE (ekspor / impor file) ========
+  backupData() {
+    const slots = {};
+    for (let i = 1; i <= SLOTS; i++) { const s = Save.load(i); if (s) slots[i] = s; }
+    return { fi27backup: 1, version: VERSION, at: Date.now(), slots, settings: this.settings };
+  }
+  exportBackup() {
+    if (this.career && this.slot) this.saveCareer(true);
+    const data = this.backupData();
+    if (!Object.keys(data.slots).length) { this.ui.toast('Belum ada data untuk dibackup'); return; }
+    const json = JSON.stringify(data);
+    const d = new Date(), pad = n => String(n).padStart(2, '0');
+    const name = `FI27_backup_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.json`;
+    try {
+      if (window.AndroidApp && window.AndroidApp.saveFile) {
+        window.fi27OnSaved = (ok) => {
+          if (ok === null) this.ui.toast('Ekspor dibatalkan');
+          else if (ok) this.ui.modal('Backup Tersimpan ✔', `File <b>${esc(name)}</b> berhasil disimpan.<br><span style="opacity:.75;font-size:.85em">Setelah install ulang / update: Load Data → Pulihkan (Impor) → pilih file ini.</span>`, [{ label: 'OK', cls: 'gold' }]);
+          else this.showBackupCode(json);
+        };
+        window.AndroidApp.saveFile(name, json); return;
+      }
+    } catch (e) { console.error(e); }
+    try {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' })); a.download = name;
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      this.ui.toast('File backup diunduh: ' + name, 3000);
+    } catch (e) { this.showBackupCode(json); }
+  }
+  showBackupCode(json) {
+    const m = this.ui.modal('Kode Backup', `<div style="font-size:.8em;opacity:.8;margin-bottom:.4em">Salin semua teks ini dan simpan di tempat aman (catatan / chat ke diri sendiri).</div><textarea id="bkCode" readonly style="width:100%;height:9em;font-size:.7em;background:#111;color:#ddd;border-radius:.4em;padding:.5em">${esc(json)}</textarea>`, [{ label: 'Salin', cls: 'gold', fn: () => { try { navigator.clipboard.writeText(json); this.ui.toast('Tersalin!'); } catch (e) { } } }, { label: 'Tutup', cls: 'ghost' }], true);
+    setTimeout(() => { const t = document.getElementById('bkCode'); if (t) t.select(); }, 100);
+  }
+  importBackup() {
+    window.fi27OnImport = (text) => this.applyBackup(text);
+    try { if (window.AndroidApp && window.AndroidApp.openFile) { window.AndroidApp.openFile(); return; } } catch (e) { console.error(e); }
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json,text/plain,*/*';
+    inp.onchange = () => { const f = inp.files && inp.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => this.applyBackup(String(r.result)); r.readAsText(f); };
+    inp.click();
+  }
+  pasteBackup() {
+    this.ui.modal('Tempel Kode Backup', `<textarea id="bkIn" style="width:100%;height:9em;font-size:.7em;background:#111;color:#ddd;border-radius:.4em;padding:.5em" placeholder="Tempel isi file backup di sini"></textarea>`, [{ label: 'Batal', cls: 'ghost' }, { label: 'Pulihkan', cls: 'gold', fn: () => { const t = document.getElementById('bkIn'); this.applyBackup(t ? t.value : ''); } }], true);
+  }
+  applyBackup(text) {
+    let data;
+    try { data = JSON.parse(String(text || '').trim()); } catch (e) { this.ui.modal('Gagal', 'File bukan backup FI27 yang valid.', [{ label: 'OK' }]); return false; }
+    // terima juga file satu slot (data karir langsung)
+    if (data && data.fighter && data.record) data = { fi27backup: 1, slots: { [data.slot || 1]: data } };
+    if (!data || !data.fi27backup || !data.slots) { this.ui.modal('Gagal', 'File bukan backup FI27 yang valid.', [{ label: 'OK' }]); return false; }
+    const ids = Object.keys(data.slots).filter(k => data.slots[k] && data.slots[k].fighter);
+    const names = ids.map(k => `Slot ${k}: <b>${esc(data.slots[k].fighter.name)}</b> (${data.slots[k].record.w}-${data.slots[k].record.l})`).join('<br>');
+    this.ui.modal('Pulihkan Backup?', `${names}<br><span style="opacity:.7;font-size:.85em">Data di slot yang sama akan ditimpa.${data.at ? ' Dibuat: ' + new Date(data.at).toLocaleString('id-ID') : ''}</span>`, [
+      { label: 'Batal', cls: 'ghost' },
+      { label: 'Pulihkan', cls: 'gold', fn: () => {
+        let n = 0;
+        for (const k of ids) { const s = data.slots[k]; const slot = Math.min(SLOTS, Math.max(1, +k || 1)); if (Save.save(slot, s)) n++; }
+        if (data.settings && typeof data.settings === 'object') { this.settings = Object.assign(this.settings, data.settings); saveSettings(this.settings); this.applyAudio(); }
+        this.ui.toast(`${n} slot berhasil dipulihkan!`, 2600);
+        this.slotSelect('load');
+      } },
+    ]);
+    return true;
   }
   askMenu() {
     this.ui.modal('Kembali ke Menu Utama?', 'Simpan dulu progres karirmu?', [
@@ -504,9 +629,11 @@ class Game {
     return Math.round((t.purse[0] + (t.purse[1] - t.purse[0]) * k) / 10000) * 10000;
   }
 
-  trainScreen() {
+  trainScreen(onBack) {
     const c = this.career, f = c.fighter;
-    this.backFn = () => this.hub();
+    if (onBack !== undefined) this.trainBack = onBack;
+    const goBack = () => { const b = this.trainBack; this.trainBack = null; b ? b() : this.hub(); };
+    this.backFn = goBack;
     const campCost = Math.round(300000 * Math.pow(4, c.tier));
     const cost = v => 1 + Math.max(0, Math.floor((v - 45) / 15));
     this.ui.screen(`<div class="screen dimfull" style="flex-direction:column">
@@ -519,7 +646,7 @@ class Game {
           <button class="btn ${c.xp >= cst && v < 99 ? '' : 'dis'}" data-a="up" data-k="${t.k}">Latih (+2) • ${cst} poin</button></div>`;
       }).join('')}</div>
       <div style="text-align:center;padding:0 0 1em;opacity:.6;font-size:.8em">Dapatkan poin latihan dengan menang bertarung. Uang: ${formatRp(c.money)}</div></div>`, {
-      back: () => this.hub(),
+      back: goBack,
       up: (x) => {
         const v = f.stats[x.k], cst = cost(v);
         if (c.xp < cst || v >= 99) return;
@@ -616,10 +743,16 @@ class Game {
         return null;
       },
       after: () => fromCareer ? this.hub() : this.byonScreen(false),
+      ...(fromCareer ? this.partnerCfg() : {}),
     };
     this.preFight(cfg, fromCareer);
   }
 
+  partnerCfg() {
+    const c = this.career; if (!c) return {};
+    const p = Life.ensureLife(c).partner; if (!p) return {};
+    return { partner: { ...p.app, shirt: p.app.gender === 'f' ? '#e0115f' : '#1d2a44' }, partnerName: p.name };
+  }
   careerFighterData() {
     const c = this.career;
     return { ...c.fighter, record: { w: c.record.w, l: c.record.l, ko: c.record.ko } };
@@ -676,6 +809,7 @@ class Game {
       announce: opp.champion ? 'Pertarungan perebutan gelar!' : '',
       onEnd: (res) => this.careerResult(res, opp, purse),
       after: () => this.hub(),
+      ...this.partnerCfg(),
     };
     this.preFight(cfg, true);
   }
@@ -691,6 +825,12 @@ class Game {
     if (c.history.length > 80) c.history.shift();
     c.week++;
     c.fighter.record = { ...c.record };
+    // waktu kehidupan berjalan: 1 pertandingan = 1 musim
+    const L = Life.ensureLife(c);
+    const fol = Life.fightFollowers(c, res.win, ko, c.tier, !!info.champ);
+    if (L.owned.includes('gympri')) c.xp += 1;
+    const ev = Life.advance(c, Life.WEEKS_PER_FIGHT);
+    this.lifeEvents = [`+${Life.fmtFollowers(fol)} followers FI-Gram`, ...ev];
   }
 
   careerResult(res, opp, purse) {
@@ -698,7 +838,7 @@ class Game {
     const pay = res.win ? purse : Math.round(purse * 0.3);
     const fame = res.win ? 4 + c.tier * 4 + (opp.champion ? 10 : 0) : -2;
     const xp = res.win ? 2 : 1;
-    this.applyResult(res, { opp: opp.name, tier: t.short, pay, fame, xp });
+    this.applyResult(res, { opp: opp.name, tier: t.short, pay, fame, xp, champ: opp.champion });
     opp.result = res.win ? 'W' : 'L';
     if (res.win) { opp.record.l++; } else { opp.record.w++; }
     // naik kelas
@@ -725,7 +865,8 @@ class Game {
       if (fx && fx.aiAggro) cfg.aiAggro = true;
       if (fx && career && this.career) {
         this.career.fame += fx.fame || 0; this.career.xp += fx.xp || 0;
-        if (fx.fame || fx.xp) this.ui.toast(`Konferensi pers: ${fx.fame ? '+' + fx.fame + ' popularitas' : ''}${fx.xp ? ' +' + fx.xp + ' poin latihan' : ''}`, 2200);
+        if (fx.followers) { Life.ensureLife(this.career).followers += fx.followers; }
+        if (fx.fame || fx.xp) this.ui.toast(`Konferensi pers: ${fx.fame ? '+' + fx.fame + ' popularitas' : ''}${fx.xp ? ' +' + fx.xp + ' poin latihan' : ''}${fx.followers ? ' +' + Life.fmtFollowers(fx.followers) + ' followers' : ''}`, 2600);
       }
       this.runCutscene(WeighIn, cfg, () => this.startFight(cfg));
     });
@@ -840,7 +981,7 @@ class Game {
     const sel = (key, label, val) => `<div class="opt"><label>${label}</label><div class="sel3"><button class="arr" data-a="step" data-k="${key}" data-d="-1">${icon('back')}</button><div class="v">${val}</div><button class="arr" data-a="step" data-k="${key}" data-d="1">${icon('next')}</button></div></div>`;
     const onoff = v => v ? 'AKTIF' : 'MATI';
     const qn = { auto: 'Otomatis', low: 'Rendah (ringan)', medium: 'Sedang', high: 'Tinggi' };
-    const rn = { auto: 'Otomatis (HD)', '720p': '720p HD', '1080p': '1080p Full HD' };
+    const rn = { auto: 'Otomatis (HD)', '720p': '720p HD', '1080p': '1080p Full HD', '1440p': '1440p 2K' };
     const cn = { full: 'Lengkap (Pers + Timbang + Walk-in)', short: 'Walk-in saja', off: 'Mati (langsung tarung)' };
     this.ui.screen(`<div class="screen dimfull" style="flex-direction:column">
       <div class="hdr"><button class="back" data-a="back">${icon('back')} Kembali</button><h1>Penga<b>turan</b></h1></div>
@@ -859,7 +1000,7 @@ class Game {
         if (['voice', 'shake', 'vibrate'].includes(k)) s[k] = !s[k];
         if (k === 'commentary') s.commentary = s.commentary !== true;
         if (k === 'quality') { s.quality = cyc(['auto', 'low', 'medium', 'high'], s.quality); this.applyGfxSetting(); clearMatCache(); this.ui.toast('Grafis berlaku di arena berikutnya'); this.resize(); }
-        if (k === 'res') { s.res = cyc(['auto', '720p', '1080p'], s.res || 'auto'); this.applyGfxSetting(); this.dynScale = 1; this.resize(); }
+        if (k === 'res') { s.res = cyc(['auto', '720p', '1080p', '1440p'], s.res || 'auto'); this.applyGfxSetting(); this.dynScale = 1; this.resize(); }
         if (k === 'cutscene') s.cutscene = cyc(['full', 'short', 'off'], s.cutscene || 'full');
         if (k === 'aspect') { s.aspect = s.aspect === '169' ? 'full' : '169'; this.resize(); }
         if (k === 'roundTime') s.roundTime = cyc([60, 90, 120, 180], s.roundTime);
@@ -883,7 +1024,7 @@ class Game {
           ${icon('fist')} JAB: pukulan cepat (tekan 2x = straight)<br>
           ${icon('burst')} HOOK: pukulan keras dari samping<br>
           ${icon('kick')} TENDANG / UPPER: serangan terkuat (gaya Tinju = uppercut)<br>
-          ${icon('shield')} BLOK: tahan untuk bertahan (menguras stamina)<br>
+          ${icon('shield')} BLOK: tahan untuk bertahan<br>
           ${icon('dodge')} HINDAR: langkah cepat menghindari serangan<br>
           ${icon('bolt')} SPESIAL: kombo 4 serangan saat bar pink penuh<br>
           ${icon('stats')} Tombol statistik: lihat statistik & log pertandingan sementara<br>

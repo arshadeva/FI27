@@ -65,7 +65,9 @@ export function buildFighter(app, opts = {}) {
     MODEL.quality = GFX.quality;
     try {
       const r = buildModelFighter(app, opts, GFX.shadows);
-      if ((opts.outfit || (opts.referee ? 'ref' : 'fight')) === 'fight') addGloves(r.J, app.gloves || '#c8102e');
+      const of = opts.outfit || (opts.referee ? 'ref' : 'fight');
+      if (of === 'fight') addGloves(r.J, app.gloves || '#c8102e');
+      if (of === 'ringgirl') addCard(r.J, opts.card || 'FI27');
       return r;
     } catch (e) { console.error('model gagal, pakai prosedural', e); }
   }
@@ -196,6 +198,36 @@ export function buildFighter(app, opts = {}) {
   root.userData.scale = scale;
   mergeStatic(root);
   return { root, J };
+}
+
+// kartu ronde ring girl (teks bisa diganti: J.setCard('RONDE 2'))
+function addCard(J, text) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 160;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const draw = (t) => {
+    const g = cv.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, 160); gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#e8e8e8');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 160);
+    g.fillStyle = '#c8102e'; g.fillRect(0, 0, 256, 26); g.fillRect(0, 134, 256, 26);
+    g.fillStyle = '#ffffff'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText('FIGHTER INDONESIA 27', 128, 19);
+    g.fillStyle = '#111'; g.font = `900 ${t.length > 6 ? 46 : 64}px sans-serif`; g.textBaseline = 'middle'; g.fillText(t, 128, 82);
+    tex.needsUpdate = true;
+  };
+  draw(text);
+  // dua sisi terpisah supaya tulisan tidak terbalik dilihat dari mana pun
+  const m = new THREE.Group();
+  const geo = new THREE.PlaneGeometry(0.42, 0.26), mt = new THREE.MeshBasicMaterial({ map: tex });
+  const a = new THREE.Mesh(geo, mt), b = new THREE.Mesh(geo, mt); b.rotation.y = Math.PI; m.add(a, b);
+  m.position.set(0, -0.26, 0.03); m.rotation.z = Math.PI;
+  J.rHand.add(m);
+  J.setCard = draw;
+}
+export function ringGirlApp(i = 0) {
+  const skins = ['#f3d2b3', '#e6b98f', '#d9a274', '#c68a5c'];
+  const hairs = ['gondrong', 'cepol', 'gondrong'];
+  const cols = ['#e0115f', '#111111', '#c8102e', '#ffffff', '#ffcc00'];
+  return { gender: 'f', skin: skins[(i * 3 + 1) % skins.length], hair: hairs[i % hairs.length], hairColor: ['#2b1b10', '#111111', '#7a5230', '#b08850'][i % 4],
+    face: ['standar', 'tirus', 'mancung'][i % 3], brow: 'tipis', eye: '#4a2a14', shorts: cols[i % cols.length], height: 168 + (i % 3) * 3, weight: 54 };
 }
 
 // sarung tinju untuk model asli (menempel di sendi tangan proxy)
@@ -441,6 +473,27 @@ export const POSES = {
     lSh: [-1.35, 0, 0.18], lEl: [-0.6, 0, 0], rSh: [-1.35, 0, -0.18], rEl: [-0.6, 0, 0],
     lHip: [-0.2, 0, 0.12], lKn: [0.25, 0, 0], rHip: [0.15, 0, -0.12], rKn: [0.2, 0, 0], lAn: Z, rAn: Z, dy: -0.04,
   },
+  // ring girl: kartu di atas kepala, tangan di pinggang, berat di satu kaki
+  ringPose: {
+    hips: [0, 0.15, 0.09], spine: [-0.04, -0.05, -0.07], chest: [-0.08, -0.05, -0.03], neck: Z, head: [-0.05, 0.15, 0.1],
+    rSh: [-0.15, 0, -2.75], rEl: [-0.25, 0, 0], lSh: [0.15, 0, 0.6], lEl: [-1.65, 0, -0.35],
+    lHip: [-0.12, 0.25, 0.04], lKn: [0.3, 0, 0], lAn: [-0.1, 0, 0], rHip: [0.03, -0.1, -0.06], rKn: [0.02, 0, 0], rAn: Z, dy: -0.01,
+  },
+  ringCard: { // berjalan membawa kartu ronde
+    hips: Z, spine: [-0.04, 0, 0], chest: [-0.06, 0, 0], neck: Z, head: [-0.05, 0, 0],
+    rSh: [-0.15, 0, -2.75], rEl: [-0.25, 0, 0], lSh: [0.05, 0, 0.12], lEl: [-0.4, 0, 0],
+    lHip: [0, 0, 0.02], lKn: [0.05, 0, 0], rHip: [0, 0, -0.02], rKn: [0.05, 0, 0], lAn: Z, rAn: Z, dy: 0,
+  },
+  ringSide: { // berdiri di samping juara, satu tangan di pinggang, tersenyum ke kamera
+    hips: [0, -0.15, -0.08], spine: [-0.03, 0.05, 0.06], chest: [-0.06, 0.05, 0.03], neck: Z, head: [-0.05, -0.1, -0.1],
+    lSh: [0.1, 0, 0.6], lEl: [-1.6, 0, -0.35], rSh: [-0.6, 0, -0.5], rEl: [-1.0, 0, 0],
+    lHip: [0.02, 0.1, 0.06], lKn: [0.02, 0, 0], rHip: [-0.15, -0.25, -0.03], rKn: [0.3, 0, 0], rAn: [-0.1, 0, 0], lAn: Z, dy: -0.01,
+  },
+  selfie: { // pacar foto selfie bareng juara
+    hips: [0, -0.2, 0], spine: [-0.03, 0.1, 0.05], chest: [-0.05, 0.1, 0], neck: Z, head: [-0.08, -0.2, -0.15],
+    lSh: [-1.6, 0, 0.9], lEl: [-0.6, 0, 0], rSh: [-0.4, 0, -0.5], rEl: [-1.2, 0, 0],
+    lHip: [0, 0.1, 0.06], lKn: [0.03, 0, 0], rHip: [-0.12, -0.2, -0.05], rKn: [0.25, 0, 0], lAn: Z, rAn: [-0.1, 0, 0], dy: -0.01,
+  },
   // jurnalis / penonton press
   photo: {
     hips: Z, spine: [0.05, 0, 0], chest: Z, head: [0.05, 0, 0], neck: Z,
@@ -468,6 +521,8 @@ const CLIPS = {
   wave: [[0, {}], [0.2, { rSh: [-0.2, 0, -2.6], rEl: [0, 0, -0.4] }], [0.4, { rSh: [-0.2, 0, -2.4], rEl: [0, 0, 0.3] }], [0.6, { rSh: [-0.2, 0, -2.6], rEl: [0, 0, -0.4] }], [0.8, { rSh: [-0.2, 0, -2.4], rEl: [0, 0, 0.3] }], [1, {}]],
   stepUp: [[0, {}], [0.4, { lHip: [-1.2, 0, 0.1], lKn: [1.4, 0, 0], spine: [0.25, 0, 0] }], [0.7, { rHip: [-0.6, 0, -0.1], rKn: [1.2, 0, 0], spine: [0.15, 0, 0] }], [1, {}]],
   duck: [[0, {}], [0.5, { spine: [0.9, 0, 0], chest: [0.2, 0, 0], head: [-0.4, 0, 0], lHip: [-0.9, 0, 0.1], lKn: [1.2, 0, 0], rHip: [-0.3, 0, -0.1], rKn: [1.0, 0, 0], dy: -0.25 }], [1, {}]],
+  ringWave: [[0, {}], [0.25, { lSh: [-0.2, 0, 2.5], lEl: [0, 0, 0.5] }], [0.45, { lSh: [-0.2, 0, 2.3], lEl: [0, 0, -0.3] }], [0.65, { lSh: [-0.2, 0, 2.5], lEl: [0, 0, 0.5] }], [1, {}]],
+  blowKiss: [[0, {}], [0.3, { rSh: [-1.3, 0, 0.2], rEl: [-2.3, 0, 0], head: [0.05, 0, 0.1] }], [0.55, { rSh: [-1.5, 0, -0.2], rEl: [-0.4, 0, 0], head: [-0.1, 0, 0] }], [1, {}]],
   drink: [[0, {}], [0.3, { rSh: [-1.0, 0, -0.5], rEl: [-2.3, 0, 0], head: [-0.35, 0, 0] }], [0.7, { rSh: [-1.0, 0, -0.5], rEl: [-2.3, 0, 0], head: [-0.35, 0, 0] }], [1, {}]],
 };
 
@@ -477,6 +532,7 @@ function v3(p, j, base) { return p[j] || base[j] || Z; }
 export class Animator {
   constructor(J, basePose = 'guard') {
     this.J = J;
+    this.fem = !!(J.body && J.body.parent && J.body.parent.userData.fem);
     this.cur = {};
     for (const n of J_NAMES) this.cur[n] = [0, 0, 0];
     this.cur.dy = 0; this.cur.dz = 0;
@@ -537,7 +593,7 @@ export class Animator {
     if (this.clip) { this.t += dt; if (this.t >= this.dur) this.clip = null; }
     const tgt = this._target();
     if (!this.vel) { this.vel = {}; for (const n of J_NAMES) this.vel[n] = [0, 0, 0]; this.vel.d = [0, 0]; }
-    const w = this.clip ? 34 : this.speed * 1.25;
+    const w = this.clip ? 30 : this.speed * 1.15;
     const wb = this.bodyK * 1.1;
     for (const n of J_NAMES) {
       const c = this.cur[n], g = tgt[n] || Z, v = this.vel[n];
@@ -558,14 +614,26 @@ export class Animator {
     const b = this.base, tm = this.time;
     const fighting = b === 'guard' || b === 'block';
     if (fighting && !this.clip) {
-      dy += Math.sin(tm * 6.5) * 0.012;
-      J.chest.rotation.y += Math.sin(tm * 3.2) * 0.04;
-      J.lSh.rotation.x += Math.sin(tm * 6.5 + 1) * 0.04;
-      J.rSh.rotation.x += Math.sin(tm * 6.5 + 2) * 0.04;
+      // ritme petinju: memantul ringan, berat badan berpindah, bahu bergulir, kepala bergerak halus
+      const ph = this.phaseOff || (this.phaseOff = Math.random() * 6);
+      const bounce = Math.sin(tm * 4.6 + ph);
+      dy += bounce * 0.011 - 0.004;
+      J.lKn.rotation.x += Math.max(0, -bounce) * 0.06; J.rKn.rotation.x += Math.max(0, -bounce) * 0.05;
+      J.hips.rotation.z += Math.sin(tm * 2.3 + ph) * 0.025;
+      J.hips.rotation.y += Math.sin(tm * 1.15 + ph) * 0.04;
+      J.chest.rotation.y += Math.sin(tm * 2.3 + ph + 0.6) * 0.045;
+      J.spine.rotation.x += Math.sin(tm * 1.7 + ph) * 0.02;
+      J.lSh.rotation.x += Math.sin(tm * 4.6 + ph + 1) * 0.035; J.lSh.rotation.y += Math.sin(tm * 2.3 + ph) * 0.03;
+      J.rSh.rotation.x += Math.sin(tm * 4.6 + ph + 2) * 0.03;
+      J.head.rotation.y += Math.sin(tm * 0.9 + ph) * 0.03; J.head.rotation.z += Math.sin(tm * 1.3 + ph) * 0.02;
     } else if (!this.clip && b !== 'down') {
       // napas
       J.chest.rotation.x += Math.sin(tm * 1.8) * 0.015;
       J.head.rotation.x += Math.sin(tm * 1.8 + 0.5) * 0.01;
+      // berat badan berpindah perlahan (tidak kaku seperti patung)
+      const sw = Math.sin(tm * 0.55 + (this.phaseOff || 0));
+      J.hips.rotation.z += sw * 0.018; J.spine.rotation.z -= sw * 0.012;
+      J.head.rotation.y += Math.sin(tm * 0.37) * 0.05;
     }
     if (b === 'victory' || b === 'belt') { dy += Math.abs(Math.sin(tm * 5)) * (b === 'belt' ? 0.03 : 0.08); J.lSh.rotation.z += Math.sin(tm * 5) * 0.1; J.rSh.rotation.z -= Math.sin(tm * 5) * 0.1; }
     if (b === 'massage') { const m = Math.sin(tm * 9) * 0.12; J.lEl.rotation.x += m; J.rEl.rotation.x -= m; J.lSh.rotation.x += m * 0.4; J.rSh.rotation.x -= m * 0.4; }
@@ -586,6 +654,17 @@ export class Animator {
         dy -= Math.abs(c) * 0.018 * a;
         J.lHip.rotation.z += this.move.s * 0.12 * (s + 1) * 0.5; J.rHip.rotation.z += this.move.s * 0.12 * (1 - s) * 0.5;
         J.chest.rotation.y += s * 0.05 * a; J.spine.rotation.z += this.move.s * 0.05;
+      } else if (this.fem) {
+        // jalan anggun (ring girl / pacar): langkah satu garis, pinggul berayun
+        this.walkPhase += mv * dt0 * 7.4;
+        const s = Math.sin(this.walkPhase), c = Math.cos(this.walkPhase);
+        const sl = 0.36 * a * Math.sign(this.move.f || 1);
+        J.lHip.rotation.x += s * sl; J.rHip.rotation.x -= s * sl;
+        J.lHip.rotation.z -= 0.06 * a; J.rHip.rotation.z += 0.06 * a;
+        J.lKn.rotation.x += Math.max(0, -s) * 0.5 * a; J.rKn.rotation.x += Math.max(0, s) * 0.5 * a;
+        dy += (Math.abs(c) - 1) * 0.015 * a;
+        J.hips.rotation.z += s * 0.09 * a; J.hips.rotation.y += s * 0.1 * a; J.chest.rotation.z -= s * 0.06 * a;
+        J.lSh.rotation.x -= s * 0.18 * a; J.rSh.rotation.x += s * 0.12 * a;
       } else {
         // jalan maskulin: langkah lebar, kaki selebar bahu, bahu berayun (bukan pinggul)
         this.walkPhase += mv * dt0 * 6.8;
